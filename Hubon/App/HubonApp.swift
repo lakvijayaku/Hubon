@@ -148,14 +148,33 @@ enum MainMenu {
         return main
     }
 
-    /// The icon as one flat shape: the sun, with the notch cut out of its top.
+    /// The app icon as one flat shape: the sun setting into the sea, with an even gap along the wave.
     static let sun: NSImage = {
+        func wave(_ y: CGFloat) -> NSBezierPath {
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 1.2, y: y))
+            path.curve(to: NSPoint(x: 9, y: y), controlPoint1: NSPoint(x: 4.3, y: y - 2), controlPoint2: NSPoint(x: 5.9, y: y - 2))
+            path.curve(to: NSPoint(x: 16.8, y: y), controlPoint1: NSPoint(x: 12.1, y: y + 2), controlPoint2: NSPoint(x: 13.7, y: y + 2))
+            path.lineCapStyle = .round
+            path.lineWidth = 1.6
+            return path
+        }
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: NSRect(x: 4, y: -3, width: 10, height: 7), xRadius: 2.4, yRadius: 2.4).fill()
-            let sun = NSBezierPath(rect: NSRect(x: 0, y: 5.6, width: 18, height: 13))
-            sun.setClip()
-            NSBezierPath(ovalIn: NSRect(x: 2.5, y: 2.5, width: 13, height: 13)).fill()
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            NSColor.black.set()
+            context.beginTransparencyLayer(auxiliaryInfo: nil)      // so the gap is cut out of the sun only, not the menu bar
+            NSBezierPath(ovalIn: NSRect(x: 3.3, y: 2, width: 11.4, height: 11.4)).fill()
+            context.setBlendMode(.destinationOut)
+            let water = wave(11.2)
+            water.lineWidth = 4.4
+            water.stroke()
+            water.line(to: NSPoint(x: 16.8, y: 18))
+            water.line(to: NSPoint(x: 1.2, y: 18))
+            water.fill()
+            context.setBlendMode(.normal)
+            wave(11.2).stroke()
+            wave(14.8).stroke()
+            context.endTransparencyLayer()
             return true
         }
         image.isTemplate = true

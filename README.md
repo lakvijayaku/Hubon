@@ -31,7 +31,7 @@ So far it has only been tested on one M4 MacBook Air. A second display and a Doc
 
 ## Install the app
 
-1. Download the `.dmg` from the [latest release](https://github.com/lakvijayaku/Hubon/releases/latest), open it, and drag the app onto Applications. Version 2.0.3 and older still have the app's first name, Notch Hub, and don't have the Hubon window yet. For that, use 3.0 or build it yourself. When you move up from Notch Hub, delete the old app.
+1. Download the `.dmg` from the [latest release](https://github.com/lakvijayaku/Hubon/releases/latest), open it, and drag the app onto Applications. Version 2.0.3 and older still have the app's first name, Notch Hub, and don't have the Hubon window. When you move up from Notch Hub, quit it and delete it first.
 2. Open it. macOS will say it can't check the app, because this copy isn't notarized by Apple. Click **Done**.
 3. Go to **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**. You do this once per version.
 

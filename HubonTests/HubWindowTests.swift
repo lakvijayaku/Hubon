@@ -198,6 +198,23 @@ final class HubWindowTests: XCTestCase {
         }
     }
 
+    /// The menu bar icon must be one flat shape with a clear gap between the sun and the sea, on any background.
+    func testMenuBarIcon() throws {
+        XCTAssertTrue(MainMenu.sun.isTemplate)
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 180, pixelsHigh: 180, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        NSColor.white.set(); NSRect(x: 0, y: 0, width: 180, height: 180).fill()
+        MainMenu.sun.draw(in: NSRect(x: 0, y: 0, width: 180, height: 180)); NSGraphicsContext.restoreGraphicsState()
+        func isBlack(_ x: Int, _ y: Int) -> Bool { image.colorAt(x: x, y: y)!.brightnessComponent < 0.5 }
+        XCTAssertTrue(isBlack(90, 50), "sun"); XCTAssertTrue(isBlack(90, 112), "first wave"); XCTAssertTrue(isBlack(90, 148), "second wave")
+        XCTAssertFalse(isBlack(90, 97), "gap"); XCTAssertFalse(isBlack(90, 130), "gap"); XCTAssertFalse(isBlack(8, 8))
+        XCTAssertGreaterThan(image.colorAt(x: 90, y: 97)!.alphaComponent, 0.99, "never cuts a hole in the menu bar")
+        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "menu-bar.png"))
+    }
+
     func testPictures() throws {
         let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
