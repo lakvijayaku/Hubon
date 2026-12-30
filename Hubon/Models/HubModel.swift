@@ -286,7 +286,7 @@ final class HubModel {
             actions.saveNote(text) { [weak self] saved in
                 guard let self else { return }
                 if saved, self.query.trimmingCharacters(in: .whitespaces) == "note " + text { self.query = "" }
-                self.actions.noteMessage = saved ? "Saved in Notes" : "Allow Notch Hub to use Notes, then press Return again"
+                self.actions.noteMessage = saved ? "Saved in Notes" : "Allow Hubon to use Notes, then press Return again"
                 if saved { self.show(flash: "checkmark", "Saved") }
             }
             return

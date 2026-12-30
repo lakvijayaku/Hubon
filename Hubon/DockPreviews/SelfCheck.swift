@@ -1,6 +1,6 @@
 import AppKit
 
-/// `Notch Hub --check <file>` writes what the app can see, then quits. Counts and sizes only, no window titles.
+/// `Hubon --check <file>` writes what the app can see, then quits. Counts and sizes only, no window titles.
 enum SelfCheck {
     static func run(writingTo path: String) {
         Task {

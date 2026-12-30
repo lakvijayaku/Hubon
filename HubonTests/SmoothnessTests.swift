@@ -1,6 +1,6 @@
 import XCTest
 import QuartzCore
-@testable import NotchHub
+@testable import Hubon
 
 /// Counts the frames the screen really gets while the panel moves.
 final class SmoothnessTests: XCTestCase {

@@ -1,6 +1,6 @@
 import SwiftUI
 import XCTest
-@testable import NotchHub
+@testable import Hubon
 
 final class DockHoverTests: XCTestCase {
     func testOpensAfterDelayOnly() {
@@ -524,7 +524,7 @@ final class DockControllerTests: XCTestCase {
             let view = c.panel.contentView!
             let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
             view.cacheDisplay(in: view.bounds, to: rep)
-            try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: NSHomeDirectory()).appending(path: "Library/Caches/NotchHubPictures/dockbox-\(name).png"))
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures/dockbox-\(name).png"))
         }
         windows[1] = [window(11, 1, "Trip notes"), window(12, 1, "A very long window title that has to be cut short somewhere", minimized: true), window(13, 1, "")]
         windows[1]![2].place = "Desktop 2"

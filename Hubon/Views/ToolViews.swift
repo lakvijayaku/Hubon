@@ -13,7 +13,7 @@ struct ClipsView: View {
             ConnectPrompt(title: "Get back things you copied",
                           detail: clipboard.access == .notAsked
                               ? "macOS will ask first. Copied items stay in memory on this Mac."
-                              : "In System Settings, set Notch Hub to Allow.",
+                              : "In System Settings, set Hubon to Allow.",
                           button: clipboard.access == .notAsked ? "Connect" : "Open Settings") { clipboard.connect() }
         } else if clipboard.clips.isEmpty {
             VStack(spacing: 4) {

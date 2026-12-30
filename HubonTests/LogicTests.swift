@@ -1,5 +1,5 @@
 import XCTest
-@testable import NotchHub
+@testable import Hubon
 
 final class LogicTests: XCTestCase {
     var defaults: UserDefaults!

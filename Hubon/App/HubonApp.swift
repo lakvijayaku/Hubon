@@ -1,16 +1,16 @@
 import SwiftUI
 
 @main
-struct NotchHubApp: App {
+struct HubonApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra("Notch Hub", systemImage: "rectangle.topthird.inset.filled") {
-            Button("Open Notch Hub") { delegate.controller?.open(tab: .home, keyboard: true) }
+        MenuBarExtra("Hubon", systemImage: "rectangle.topthird.inset.filled") {
+            Button("Open Hubon") { delegate.controller?.open(tab: .home, keyboard: true) }
             Button("Dock Previews") { delegate.controller?.open(tab: .dock, keyboard: true) }
             Button("Settings") { delegate.controller?.open(tab: .settings, keyboard: true) }
             Divider()
-            Button("Quit Notch Hub") { NSApp.terminate(nil) }
+            Button("Quit Hubon") { NSApp.terminate(nil) }
         }
     }
 }

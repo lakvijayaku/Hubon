@@ -1,9 +1,9 @@
 import AVFoundation
 import MediaPlayer
 import XCTest
-@testable import NotchHub
+@testable import Hubon
 
-/// Plays near-silence, shares it with macOS the way every media app does, then checks that Notch Hub
+/// Plays near-silence, shares it with macOS the way every media app does, then checks that Hubon
 /// shows and controls it through the real system service.
 final class RealPlayerTests: XCTestCase {
     func testSeesAndControlsRealPlayback() async throws {

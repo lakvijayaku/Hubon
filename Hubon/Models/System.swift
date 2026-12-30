@@ -72,7 +72,7 @@ final class MacSystem: SystemControl {
             var id: IOPMAssertionID = 0
             guard IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                               IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                              "Notch Hub: Keep awake" as CFString, &id) == kIOReturnSuccess else { return false }
+                                              "Hubon: Keep awake" as CFString, &id) == kIOReturnSuccess else { return false }
             assertion = id
         } else if !on, let id = assertion {
             IOPMAssertionRelease(id)

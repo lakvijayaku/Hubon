@@ -301,7 +301,7 @@ final class NotchController {
             } else if let number = Int(key), let tab = HubTab(shortcut: number) {
                 model.show(tab)
             } else if key == "w" || key == "q" {
-                close()     // never quit Notch Hub by accident
+                close()     // never quit Hubon by accident
             }
             return true
         }

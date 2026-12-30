@@ -79,7 +79,7 @@ final class ClipboardModel {
     func preview(_ access: Access) { self.access = access }
     #endif
 
-    /// The first read makes macOS ask, and adds Notch Hub to the list in System Settings.
+    /// The first read makes macOS ask, and adds Hubon to the list in System Settings.
     func connect() {
         if access == .notAsked { _ = pasteboard.string(forType: .string) }
         checkAccess()

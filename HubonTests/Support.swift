@@ -1,6 +1,6 @@
 import XCTest
 import AppKit
-@testable import NotchHub
+@testable import Hubon
 
 /// Pretends to be the Mac, so tests never change real settings.
 final class FakeSystem: SystemControl {

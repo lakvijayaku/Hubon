@@ -45,7 +45,7 @@ final class ActionsModel {
 
     init(system: SystemControl) { self.system = system }
 
-    /// Reads the real state each time, because you can also change these outside Notch Hub.
+    /// Reads the real state each time, because you can also change these outside Hubon.
     func refresh() {
         var now: Set<QuickAction> = []
         if system.isAwake { now.insert(.keepAwake) }

@@ -92,9 +92,9 @@ struct ClosedView: View {
     private var label: String {
         switch ear {
         case .flash(_, let text): text
-        case .event(let text): "Next event: \(text). Open Notch Hub"
+        case .event(let text): "Next event: \(text). Open Hubon"
         case .activity(let playing, let timer):
-            [playing ? "Playing: \(model.player.media?.title ?? "")" : nil, timer.map { "Timer: \($0) left" }, "Open Notch Hub"].compactMap { $0 }.joined(separator: ". ")
+            [playing ? "Playing: \(model.player.media?.title ?? "")" : nil, timer.map { "Timer: \($0) left" }, "Open Hubon"].compactMap { $0 }.joined(separator: ". ")
         }
     }
 }

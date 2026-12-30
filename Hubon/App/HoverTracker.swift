@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Lights up the control under the mouse.
 ///
-/// SwiftUI's own `onHover` is made for the active app, and Notch Hub never becomes active. So the
+/// SwiftUI's own `onHover` is made for the active app, and Hubon never becomes active. So the
 /// controller, which always knows where the mouse is, passes the position here instead.
 final class HoverTracker {
     static let shared = HoverTracker()

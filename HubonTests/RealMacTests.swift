@@ -1,5 +1,5 @@
 import XCTest
-@testable import NotchHub
+@testable import Hubon
 
 /// Flips the real Mac switches for a moment and puts each one back.
 final class RealMacTests: XCTestCase {
@@ -8,7 +8,7 @@ final class RealMacTests: XCTestCase {
             let process = Process(), pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset"); process.arguments = ["-g", "assertions"]; process.standardOutput = pipe
             try process.run()
-            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).contains("Notch Hub: Keep awake")
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).contains("Hubon: Keep awake")
         }
         let mac = MacSystem()
         XCTAssertTrue(mac.setAwake(true)); XCTAssertTrue(try active())

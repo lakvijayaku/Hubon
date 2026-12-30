@@ -32,10 +32,10 @@ function run() {
   const parent = $.getppid();
   let last = '', lastArt = '', expected = 0, seenAt = 0, lastTitle = '', commands = [], bytes = 0, checks = 0;
 
-  // Starts fresh about once an hour, so memory can't build up. Notch Hub restarts it right away.
+  // Starts fresh about once an hour, so memory can't build up. Hubon restarts it right away.
   for (let round = 0; round < 9000; round++) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.4));
-    if ($.getppid() !== parent) return;     // Notch Hub quit
+    if ($.getppid() !== parent) return;     // Hubon quit
 
     const response = get(() => controller.response, null);
     const item = get(() => response.playbackQueue.contentItems.count > 0 ? response.playbackQueue.contentItems.objectAtIndex(0) : null, null);

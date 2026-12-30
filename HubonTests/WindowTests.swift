@@ -1,5 +1,5 @@
 import XCTest
-@testable import NotchHub
+@testable import Hubon
 
 /// Uses the real window and views with a pretend mouse.
 final class WindowTests: XCTestCase {
@@ -288,7 +288,7 @@ final class WindowTests: XCTestCase {
     }
 
     func testDockPictures() throws {
-        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/NotchHubPictures")
+        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func save(_ name: String) throws { rig.settle(0.7); try rig.image().representation(using: .png, properties: [:])!.write(to: folder.appending(path: name + ".png")) }
         rig.hoverOpen(); model.show(.dock); try save("30-dock")
@@ -339,7 +339,7 @@ final class WindowTests: XCTestCase {
 
     private func sampleFiles(_ count: Int) throws -> [URL] {
         let names = ["Bio lab report.pdf", "Screenshot 6.14 PM.png", "Essay sources.zip", "A really long file name that goes on and on forever.txt", "e.txt", "f.txt", "g.txt"]
-        let folder = FileManager.default.temporaryDirectory.appending(path: "NotchHubTests-" + UUID().uuidString)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "HubonTests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return try names.prefix(count).map { let url = folder.appending(path: $0); try Data("x".utf8).write(to: url); return url }
@@ -583,7 +583,7 @@ final class WindowTests: XCTestCase {
     }
 
     func testPictures() throws {
-        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/NotchHubPictures")
+        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func save(_ name: String) throws { rig.settle(0.6); try rig.image().representation(using: .png, properties: [:])!.write(to: folder.appending(path: name + ".png")) }
         try save("01-closed")
@@ -594,7 +594,7 @@ final class WindowTests: XCTestCase {
         model.shelf.add(try sampleFiles(4)); try save("05-shelf")
         model.show(.clips); try save("06-clips-empty")
         model.clipboard.isOn = true
-        for text in ["Meet at the library at 6:55", "xcodebuild -scheme NotchHub", "#2C7F8C", "https://developer.apple.com/documentation", "Mitochondria turn glucose into ATP"] {
+        for text in ["Meet at the library at 6:55", "xcodebuild -scheme Hubon", "#2C7F8C", "https://developer.apple.com/documentation", "Mitochondria turn glucose into ATP"] {
             rig.pasteboard.clearContents(); rig.pasteboard.setString(text, forType: .string); model.clipboard.check()
         }
         try save("07-clips")
@@ -617,7 +617,7 @@ final class WindowTests: XCTestCase {
 
     /// Film strips of the real motion, for checking by eye.
     func testFilmStrips() throws {
-        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/NotchHubPictures")
+        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         rig.play("Slow Tide", artist: "Marlow Kay", duration: 222, playing: true, position: 84); rig.settle(0.6)
         func film(_ name: String, _ change: () -> Void) throws {
@@ -636,7 +636,7 @@ final class WindowTests: XCTestCase {
     }
 
     func testPermissionPictures() throws {
-        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/NotchHubPictures")
+        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func save(_ name: String) throws { rig.settle(0.6); try rig.image().representation(using: .png, properties: [:])!.write(to: folder.appending(path: name + ".png")) }
         rig.hoverOpen(); rig.settle(0.6)
