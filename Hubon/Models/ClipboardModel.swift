@@ -79,6 +79,14 @@ final class ClipboardModel {
     func preview(_ access: Access) { self.access = access }
     #endif
 
+    /// Examples for the Hubon window.
+    func pose(_ clips: [Clip]) { self.clips = clips }
+
+    /// "Forget at the end of the day". Clips from today stay.
+    func forget(before day: Date) {
+        if clips.contains(where: { $0.date < day }) { clips.removeAll { $0.date < day } }
+    }
+
     /// The first read makes macOS ask, and adds Hubon to the list in System Settings.
     func connect() {
         if access == .notAsked { _ = pasteboard.string(forType: .string) }

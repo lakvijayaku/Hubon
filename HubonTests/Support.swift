@@ -15,11 +15,16 @@ final class FakeSystem: SystemControl {
     func setDark(_ on: Bool) async -> Bool { if allowDark { isDark = on }; return allowDark }
     func setIconsHidden(_ on: Bool) { iconsHidden = on }
     func setMicMuted(_ on: Bool) -> Bool { micMuted = on; return true }
+    var wifiOn: Bool? = true
+    var trash = TrashResult.emptied
+    func setWifi(_ on: Bool) -> Bool { wifiOn = on; return true }
+    func emptyTrash() async -> TrashResult { log.append("trash"); return trash }
+    func lockScreen() { log.append("lock") }
     func openScreenshot() { log.append("screenshot") }
     func openDownloads() { log.append("downloads") }
     func pickColor(_ done: @escaping (String?) -> Void) { log.append("color"); done(hex) }
     func saveNote(_ text: String) async -> Bool { log.append("note:" + text); return allowNotes }
-    func open(scene: WorkScene, in area: NSRect) async -> ScenesModel.Outcome { log.append("scene:" + scene.rawValue); return outcome }
+    func open(_ windows: [SceneWindow], in area: NSRect) async -> ScenesModel.Outcome { log.append("scene:" + windows.map(\.app.name).joined(separator: "+")); return outcome }
     func playDoneSound() { log.append("sound") }
 }
 
@@ -34,6 +39,7 @@ final class Rig {
     var buttons = 0
     var canSeeDock = true, canSeeWindows = true
     var time = 1000.0
+    var pages: [HubPage?] = []      // what the notch asked the window to show
 
     init() {
         HitTargets.isRecording = true
@@ -52,6 +58,7 @@ final class Rig {
         }
         model.dock.refresh()
         controller.takesKeyboard = false
+        model.requestWindow = { [weak self] in self?.pages.append($0) }
         model.player.sendCommand = { _ in }
         model.player.sendPosition = { _ in }
         controller.mouseLocation = { [unowned self] in mouse }

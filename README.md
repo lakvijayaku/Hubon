@@ -2,21 +2,26 @@
 
 Rest your mouse on your MacBook's notch and it opens into a panel with the things you reach for all day. Move away and it's just the notch again.
 
-![The home screen, with a player, your next event and a timer](docs/home.png)
+Open the Hubon window to make it yours. The notch at the top of the window is the real one, so every change shows up as you make it.
+
+![The Hubon window with a live notch, and settings for what each side shows and how it opens](docs/window.png)
 
 ## What's inside
 
 - **Player:** see and control what's playing, in apps and in most browser tabs.
-- **Timer and next event:** both can show beside the closed notch.
+- **Timer and next event:** choose what shows on each side of the closed notch, or nothing at all.
 - **Shelf:** drop files on the notch and drag them out later.
-- **Clips:** the last few things you copied. It skips what password managers mark as private, and you can turn it off in Settings.
-- **Actions:** keep awake, dark mode, hide desktop icons, mute the microphone, screenshot, pick a color and more.
-- **Scenes:** open and arrange a set of apps in one click.
+- **Clips:** the last few things you copied. It skips what password managers mark as private, and it can forget everything at the end of the day.
+- **Actions:** pick up to seven, such as keep awake, dark mode, mute the microphone, Wi-Fi, lock screen or empty the Trash. The first one gets the big button.
+- **Scenes:** open and arrange up to three apps in one click. You choose the apps, the layout, and whether a timer starts.
 - **Dock previews:** hover over an open app in the Dock to see its windows live, then switch, tile or close them.
-- **Commands:** press Option + N and type `25` for a timer, `note buy milk`, or part of a window's name to jump to it.
+- **Commands:** press Option + N, or a shortcut you choose, and type `25` for a timer, `note buy milk`, or part of a window's name to jump to it.
 
-![Dock previews and their settings](docs/dock.png)
-![Actions](docs/actions.png)
+![The Scenes page, with the apps placed on a small picture of the screen](docs/scenes.png)
+![The Actions page at night](docs/actions.png)
+![The Dock page, with an example of a preview](docs/dock.png)
+
+The window also sets the notch's width, corners and waiting time, the order of the tools, day or night colors, and the menu bar icon.
 
 ## What you need
 
@@ -26,7 +31,7 @@ So far it has only been tested on one M4 MacBook Air. A second display and a Doc
 
 ## Install the app
 
-1. Download the `.dmg` from the [latest release](https://github.com/lakvijayaku/Hubon/releases/latest), open it, and drag the app onto Applications. Version 2.0.3 and older still have the app's first name, Notch Hub.
+1. Download the `.dmg` from the [latest release](https://github.com/lakvijayaku/Hubon/releases/latest), open it, and drag the app onto Applications. Version 2.0.3 and older still have the app's first name, Notch Hub, and don't have the Hubon window yet. For that, use 3.0 or build it yourself. When you move up from Notch Hub, delete the old app.
 2. Open it. macOS will say it can't check the app, because this copy isn't notarized by Apple. Click **Done**.
 3. Go to **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**. You do this once per version.
 
@@ -52,7 +57,7 @@ Everything is optional. Hubon asks for a permission only when you turn on the pa
 | Accessibility | Dock previews, jumping to windows, and arranging Scenes |
 | Screen Recording | The pictures in Dock previews |
 | Calendar | Your next event |
-| Automation | Dark mode, and saving to Notes |
+| Automation | Dark mode, saving to Notes, and emptying the Trash |
 
 ## Privacy
 
@@ -60,7 +65,7 @@ Hubon has no accounts, no analytics and no code that goes online. Window picture
 
 ## Good to know
 
-macOS has no public way to read what's playing or to find a window on another desktop. Hubon uses private parts of macOS for those, so it can't be in the Mac App Store, and a macOS update could break them.
+macOS has no public way to read what's playing, find a window on another desktop or lock the screen. Hubon uses private parts of macOS for those, so it can't be in the Mac App Store, and a macOS update could break them.
 
 ## Make it your own
 
@@ -72,16 +77,17 @@ This is meant as a starting point. Fork it, change anything, and share your vers
 
 | Folder | What's in it |
 | --- | --- |
-| `Hubon/App` | The window, the notch's size and position, and when it opens and closes |
+| `Hubon/App` | Starting up, the notch's size and position, and when it opens and closes |
+| `Hubon/Window` | The Hubon window: its pages, its live notch and its colors |
 | `Hubon/Models` | What each part does |
-| `Hubon/Views` | What each part looks like. Colors are in `Theme.swift`, animations in `Motion.swift` |
+| `Hubon/Views` | What each part of the notch looks like. Colors are in `Theme.swift`, animations in `Motion.swift` |
 | `Hubon/DockPreviews` | The window previews above the Dock |
 | `HubonTests` | The tests |
 
-To add a screen, add a case to `HubTab` in `HubModel.swift`, give it a name and an icon, and add its view to `TabContent` in `HubView.swift`.
+To add a tool, add a case to `HubTab` in `HubModel.swift`, give it a name and an icon, add its view to `TabContent` in `HubView.swift`, and add its settings to `ToolsPage` in `Pages.swift`.
 
 Found a bug or made something better? Open an issue or a pull request.
 
 ## License
 
-[MIT](LICENSE). You can use, change, share and sell it, as long as you keep the copyright and license text.
+The code is [MIT](LICENSE). The Outfit font has its own [open license](Hubon/Fonts/Outfit%20License.txt). You can use, change, share and sell it, as long as you keep the copyright and license text.

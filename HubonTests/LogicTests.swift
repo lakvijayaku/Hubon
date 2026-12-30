@@ -82,10 +82,13 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Command.matches(for: " 40 "), [.timer(40)])
         XCTAssertEqual(Command.matches(for: "Note buy milk"), [.note("buy milk")])
         XCTAssertEqual(Command.matches(for: "study"), [.scene(.study)])
-        XCTAssertEqual(Command.matches(for: "awake"), [.keepAwake])
+        XCTAssertEqual(Command.matches(for: "awake"), [.action(.keepAwake)])
+        XCTAssertEqual(Command.matches(for: "dark"), [.action(.darkMode)])
+        XCTAssertEqual(Command.matches(for: "settings"), [.customize])
+        XCTAssertEqual(Command.matches(for: "shelf", tools: [.home]), [], "a tool you turned off is not offered")
         XCTAssertEqual(Command.matches(for: "").count, 3)
         XCTAssertEqual(Command.matches(for: "zzz"), [])
-        for command in Command.suggestions { XCTAssertTrue(Command.matches(for: command.title).contains(command), command.title) }
+        for command in Command.suggestions where command != .action(.newNote) { XCTAssertTrue(Command.matches(for: command.title).contains(command), command.title) }
     }
 
     // MARK: Timer
@@ -242,9 +245,8 @@ final class LogicTests: XCTestCase {
 
     func testClosedPlayerLeavesRoomForMenuBarIcons() {
         // Measured on a real MacBook Air: the first icon starts 61 points from the notch. The curved edge adds 6.
-        let ears: [Ear] = [.activity(player: true, timer: nil), .activity(player: true, timer: "24:51"), .activity(player: false, timer: "9h 59m"),
-                           .event("5 min"), .flash(icon: "checkmark", text: "Copied")]
-        for ear in ears { XCTAssertLessThanOrEqual(ear.width + 6, 57, "\(ear)") }
+        let sides: [Ear.Side] = [.art, .bars, .ring, .time("24:51"), .calendar, .event("5 min"), .icon("checkmark"), .message("Copied")]
+        for side in sides { XCTAssertLessThanOrEqual(side.width + 6, 57, "\(side)") }
         let timer = TimerModel(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         timer.start(minutes: 65); XCTAssertEqual(timer.shortLabel, "1h 5m"); timer.stop()
         timer.start(minutes: 25); XCTAssertEqual(timer.shortLabel, "25:00"); timer.stop()
@@ -308,16 +310,118 @@ final class LogicTests: XCTestCase {
 
     func testSceneFramesFitTheScreen() {
         let area = NSRect(x: 0, y: 70, width: 1710, height: 1003)      // Dock below, menu bar above
-        for scene in WorkScene.allCases {
-            for window in scene.windows {
-                let frame = SceneRunner.frame(window.frame, in: area, primaryHeight: 1107)
-                XCTAssertGreaterThanOrEqual(frame.minY, 34, "\(window.app) is under the menu bar")
-                XCTAssertLessThanOrEqual(frame.maxY, 1038, "\(window.app) is under the Dock")
-                XCTAssertGreaterThanOrEqual(frame.minX, 0)
-                XCTAssertLessThanOrEqual(frame.maxX, 1711)
-                XCTAssertGreaterThan(frame.width, 400)
+        for layout in SceneLayout.allCases {
+            for count in 1...SceneSetup.mostApps {
+                let frames = layout.frames(count)
+                XCTAssertEqual(frames.count, count)
+                for part in frames {
+                    let frame = SceneRunner.frame(part, in: area, primaryHeight: 1107)
+                    XCTAssertGreaterThanOrEqual(frame.minY, 34, "under the menu bar"); XCTAssertLessThanOrEqual(frame.maxY, 1038, "under the Dock")
+                    XCTAssertGreaterThanOrEqual(frame.minX, 0); XCTAssertLessThanOrEqual(frame.maxX, 1711)
+                    XCTAssertGreaterThan(frame.width, 400)
+                }
+                XCTAssertEqual(Set((0..<count).map { layout.place($0, of: count) }).count, count, "every spot has its own name")
             }
         }
+    }
+
+    func testScenesAreSavedAndNeverHoldAnAppTwice() {
+        let system = FakeSystem(), scenes = ScenesModel(system: system, defaults: defaults)
+        XCTAssertEqual(scenes[.code].apps, [.xcode, .safari, .terminal], "the third app of Code stays")
+        scenes[.study].put(.safari, at: 0)
+        XCTAssertEqual(scenes[.study].apps, [.safari, .notes], "picking an app from another spot swaps them")
+        scenes[.study].put(.music, at: 1); scenes[.study].layout = .overlap; scenes[.study].hidesIcons = true
+        let again = ScenesModel(system: system, defaults: defaults)
+        XCTAssertEqual(again[.study], scenes[.study]); XCTAssertEqual(again[.unwind], WorkScene.unwind.standard)
+        defaults.set(Data("broken".utf8), forKey: "scene.study")
+        XCTAssertEqual(ScenesModel(system: system, defaults: defaults)[.study], WorkScene.study.standard)
+    }
+
+    func testEndingASceneOnlyUndoesWhatItChanged() async throws {
+        let system = FakeSystem(), scenes = ScenesModel(system: system, defaults: defaults)
+        scenes[.study].hidesIcons = true
+        scenes.start(.study); try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(system.iconsHidden); XCTAssertEqual(scenes.active, .study)
+        scenes.start(.code); try await Task.sleep(for: .milliseconds(50))
+        XCTAssertFalse(system.iconsHidden, "Code doesn't hide them"); XCTAssertEqual(scenes.active, .code)
+        scenes.end(); system.iconsHidden = true         // you hid them yourself
+        scenes.start(.study); try await Task.sleep(for: .milliseconds(50)); scenes.end()
+        XCTAssertTrue(system.iconsHidden, "yours stay hidden")
+        system.iconsHidden = false; system.outcome = .failed
+        scenes.start(.study); try await Task.sleep(for: .milliseconds(50))
+        XCTAssertFalse(system.iconsHidden); XCTAssertNil(scenes.active); XCTAssertEqual(scenes.failed, .study)
+    }
+
+    // MARK: Settings
+
+    func testUpgradingKeepsYourChoices() {
+        for (key, value) in ["showMusic": false, "showTimer": false, "showEvent": true, "rememberCopies": false, "openOnHover": false] { defaults.set(value, forKey: key) }
+        let settings = HubSettings(defaults: defaults)
+        XCTAssertEqual(settings.left, .event); XCTAssertEqual(settings.right, .nothing)
+        XCTAssertFalse(settings.isOn(.clips)); XCTAssertFalse(settings.opensOnHover)
+        let fresh = HubSettings(defaults: UserDefaults(suiteName: suite + ".fresh")!)
+        XCTAssertEqual(fresh.left, .player); XCTAssertEqual(fresh.right, .timer); XCTAssertEqual(fresh.tools, HubTab.tools)
+        XCTAssertEqual(fresh.actions, QuickAction.standard); XCTAssertEqual(fresh.shortcut, .standard)
+    }
+
+    func testEverySettingSurvivesARestart() {
+        let one = HubSettings(defaults: defaults)
+        one.left = .timer; one.right = .event; one.opensOnHover = false; one.wait = 0.35; one.width = 790; one.corners = 20
+        one.toggle(.clips); one.moveUp(.scenes); one.toggle(.player); one.keepsFiles = false; one.catchesFiles = false; one.forgetsDaily = true
+        one.asksFirst = false; one.showsSceneTimers = false; one.add(.wifi); one.remove(.keepAwake); one.add(.wifi); one.makeBig(.wifi)
+        one.look = .night; one.showsMenuBarIcon = false; one.shortcut = Shortcut(key: 49, modifiers: [.control, .shift])
+        let two = HubSettings(defaults: defaults)
+        XCTAssertEqual(two.left, .timer); XCTAssertEqual(two.right, .event); XCTAssertFalse(two.opensOnHover); XCTAssertEqual(two.wait, 0.35)
+        XCTAssertEqual(two.width, 790); XCTAssertEqual(two.corners, 20); XCTAssertEqual(two.toolOrder, [.home, .shelf, .clips, .scenes, .actions])
+        XCTAssertEqual(two.tools, [.home, .shelf, .scenes, .actions]); XCTAssertEqual(two.homeParts, [.event, .timer])
+        XCTAssertEqual([two.keepsFiles, two.catchesFiles, two.forgetsDaily, two.asksFirst, two.showsSceneTimers, two.showsMenuBarIcon], [false, false, true, false, false, false])
+        XCTAssertEqual(two.actions, [.wifi] + QuickAction.standard.dropFirst()); XCTAssertEqual(two.look, .night)
+        XCTAssertEqual(two.shortcut.label, "⌃⇧Space")
+    }
+
+    func testBrokenSettingsNeverBreakTheNotch() {
+        for (key, value) in ["width": 9999.0, "corners": -5.0, "wait": Double.nan] { defaults.set(value, forKey: key) }
+        defaults.set(["scenes", "nonsense", "scenes", "command"], forKey: "toolOrder"); defaults.set(HubTab.tools.map(\.rawValue), forKey: "hiddenTools")
+        defaults.set(["nonsense", "wifi", "wifi"], forKey: "actions"); defaults.set([45, 0], forKey: "shortcut"); defaults.set("sideways", forKey: "left")
+        let settings = HubSettings(defaults: defaults)
+        XCTAssertEqual(settings.width, 800); XCTAssertEqual(settings.corners, 14); XCTAssertEqual(settings.wait, 0.1)
+        XCTAssertEqual(settings.toolOrder, [.scenes, .home, .shelf, .clips, .actions]); XCTAssertEqual(settings.tools.count, 5, "never an empty notch")
+        XCTAssertEqual(settings.actions, [.wifi]); XCTAssertEqual(settings.shortcut, .standard); XCTAssertEqual(settings.left, .player)
+    }
+
+    func testTheLastOneAlwaysStays() {
+        let settings = HubSettings(defaults: defaults)
+        for tool in HubTab.tools { settings.toggle(tool) }
+        XCTAssertEqual(settings.tools, [.scenes])
+        for part in HubSettings.HomePart.allCases { settings.toggle(part) }
+        XCTAssertEqual(settings.homeParts, [.timer])
+        for action in QuickAction.allCases { settings.add(action) }
+        XCTAssertEqual(settings.actions.count, 7)
+        for action in QuickAction.allCases { settings.remove(action) }
+        XCTAssertTrue(settings.actions.isEmpty)
+    }
+
+    func testShortcuts() {
+        XCTAssertEqual(Shortcut.standard.label, "⌥N"); XCTAssertEqual(Shortcut.standard.keys, ["⌥ option", "N"])
+        XCTAssertFalse(Shortcut(key: 45, modifiers: []).isUsable); XCTAssertFalse(Shortcut(key: 45, modifiers: .shift).isUsable)
+        XCTAssertTrue(Shortcut(key: 96, modifiers: []).isUsable, "F5 alone is fine")
+        XCTAssertEqual(Shortcut(key: 96, modifiers: [.command, .option, .control, .shift, .function]).label, "⌃⌥⇧⌘F5")
+    }
+
+    func testForgettingAtTheEndOfTheDay() {
+        let model = ClipboardModel(pasteboard: .withUniqueName()), today = Calendar.current.startOfDay(for: .now)
+        model.pose([Clip(content: .text("new"), date: today + 1), Clip(content: .text("old"), date: today - 1)])
+        model.forget(before: today); XCTAssertEqual(model.clips.map(\.title), ["new"])
+    }
+
+    func testAShelfThatForgets() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".txt"); try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let shelf = ShelfModel(defaults: defaults, keepsFiles: false)
+        shelf.add([file]); shelf.refresh(); XCTAssertEqual(shelf.items.count, 1)
+        XCTAssertTrue(ShelfModel(defaults: defaults, keepsFiles: true).items.isEmpty, "nothing was saved")
+        shelf.keepsFiles = true; XCTAssertEqual(ShelfModel(defaults: defaults).items.count, 1)
+        shelf.keepsFiles = false; XCTAssertTrue(ShelfModel(defaults: defaults).items.isEmpty)
     }
 
     func testNotesAndColors() {

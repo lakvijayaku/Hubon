@@ -2,22 +2,23 @@ import Foundation
 
 /// Turns what you type into something to run.
 enum Command: Hashable {
-    case timer(Int), note(String), scene(WorkScene), keepAwake, dockPreviews, open(HubTab), window(OpenWindow)
+    case timer(Int), note(String), scene(WorkScene), action(QuickAction), dockPreviews, open(HubTab), customize, window(OpenWindow)
 
     static let suggestions: [Command] =
-        [.timer(25), .scene(.study), .scene(.code), .scene(.unwind), .keepAwake, .dockPreviews,
-         .open(.shelf), .open(.clips), .open(.actions), .open(.settings)]
+        [.timer(25), .scene(.study), .scene(.code), .scene(.unwind)] + QuickAction.allCases.map(Command.action)
+            + [.dockPreviews, .open(.shelf), .open(.clips), .open(.actions), .open(.scenes), .customize]
 
-    static func matches(for query: String) -> [Command] {
+    static func matches(for query: String, tools: [HubTab] = HubTab.tools) -> [Command] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if let minutes = minutes(in: text) { return [.timer(minutes)] }
         let lower = text.lowercased()
         if lower.hasPrefix("note "), case let note = text.dropFirst(5).trimmingCharacters(in: .whitespaces), !note.isEmpty {
             return [.note(note)]
         }
+        let suggestions = suggestions.filter { if case .open(let tab) = $0 { tools.contains(tab) } else { true } }
         guard !lower.isEmpty else { return Array(suggestions.prefix(3)) }
         return Array(suggestions.filter { command in
-            lower.split(separator: " ").allSatisfy { command.title.lowercased().contains($0) }
+            lower.split(separator: " ").allSatisfy { (command.title + " " + command.otherWords).lowercased().contains($0) }
         }.prefix(3))
     }
 
@@ -48,10 +49,20 @@ enum Command: Hashable {
         case .timer(let minutes): "Start a \(minutes) minute timer"
         case .note(let text): "Save note: \(text)"
         case .scene(let scene): "Start the \(scene.name) scene"
-        case .keepAwake: "Turn keep awake on or off"
+        case .action(let action): action.command
+        case .customize: "Customize Hubon"
         case .dockPreviews: "Turn dock previews on or off"
         case .window(let window): window.title.isEmpty ? "Go to \(window.app)" : "Go to \(window.title)"
-        case .open(let tab): tab == .shelf ? "Open the shelf" : "Open \(tab.name.lowercased())"
+        case .open(let tab): "Open \(tab == .shelf ? "the shelf" : tab.name.lowercased())"
+        }
+    }
+
+    /// Words you might type that aren't in the title.
+    private var otherWords: String {
+        switch self {
+        case .customize: "settings preferences options"
+        case .action(let action): action.name + (action == .muteMic ? " mic" : action == .wifi ? " wifi internet" : "")
+        default: ""
         }
     }
 
@@ -60,8 +71,9 @@ enum Command: Hashable {
         case .timer: "timer"
         case .note: "note.text"
         case .scene: HubTab.scenes.icon
-        case .keepAwake: QuickAction.keepAwake.icon
-        case .dockPreviews: HubTab.dock.icon
+        case .action(let action): action.icon
+        case .customize: "slider.horizontal.3"
+        case .dockPreviews: "dock.rectangle"
         case .window: "macwindow"
         case .open(let tab): tab.icon
         }

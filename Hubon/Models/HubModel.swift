@@ -2,27 +2,12 @@ import SwiftUI
 import Observation
 
 enum HubTab: String, CaseIterable {
-    case home, shelf, clips, actions, scenes, dock, command, settings
+    case home, shelf, clips, actions, scenes, command
 
-    static let main: [HubTab] = [.home, .shelf, .clips, .actions, .scenes, .dock]
+    /// The ones you can turn off and put in your own order. The command bar is always there.
+    static let tools: [HubTab] = [.home, .shelf, .clips, .actions, .scenes]
 
-    init?(shortcut: Int) {
-        guard Self.main.indices.contains(shortcut - 1) else { return nil }
-        self = Self.main[shortcut - 1]
-    }
-
-    var name: String {
-        switch self {
-        case .home: "Home"
-        case .shelf: "Shelf"
-        case .clips: "Copied items"
-        case .actions: "Quick actions"
-        case .scenes: "Scenes"
-        case .dock: "Dock previews"
-        case .command: "Type a command"
-        case .settings: "Settings"
-        }
-    }
+    var name: String { self == .command ? "Type a command" : rawValue.capitalized }
 
     var icon: String {
         switch self {
@@ -31,27 +16,8 @@ enum HubTab: String, CaseIterable {
         case .clips: "doc.on.clipboard"
         case .actions: "bolt"
         case .scenes: "rectangle.split.2x1"
-        case .dock: "dock.rectangle"
         case .command: "text.cursor"
-        case .settings: "gearshape"
         }
-    }
-}
-
-/// What shows beside the notch while it is closed.
-enum Ear: Equatable {
-    case flash(icon: String, text: String)
-    case event(String)
-    case activity(player: Bool, timer: String?)
-
-    /// Room on each side of the notch. Kept small, because menu bar icons start close to it.
-    var width: CGFloat {
-        if case .activity(player: true, timer: nil) = self { 38 } else { 50 }
-    }
-
-    /// Short messages appear by themselves, so they never react to the mouse resting there.
-    var opensOnHover: Bool {
-        if case .flash = self { false } else { true }
     }
 }
 
@@ -64,17 +30,25 @@ final class HubModel {
     var tab = HubTab.home {
         didSet {
             guard oldValue != tab else { return }
-            let all = HubTab.allCases
-            tabDirection = all.firstIndex(of: tab)! > all.firstIndex(of: oldValue)! ? 1 : -1
-            if let index = HubTab.main.firstIndex(of: tab) { lastMainTab = index }
+            asking = nil
+            let all = settings.toolOrder + [.command]
+            tabDirection = all.firstIndex(of: tab) ?? 0 > all.firstIndex(of: oldValue) ?? 0 ? 1 : -1
+            if tab != .command { lastTool = tab }
         }
     }
     @ObservationIgnored private(set) var tabDirection: CGFloat = 1     // which side the new view comes from
-    @ObservationIgnored private(set) var lastMainTab = 0
+    @ObservationIgnored private(set) var lastTool = HubTab.home
+    /// An action that waits for your yes, such as emptying the Trash.
+    var asking: QuickAction?
     var query = "" { didSet { if oldValue != query { selection = 0 } } }
     var selection = 0
     var focusCount = 0
-    var geometry = NotchGeometry(screen: .zero, notch: CGSize(width: 185, height: 33.5), isReal: true)
+    var place = NotchGeometry(screen: .zero, notch: CGSize(width: 185, height: 33.5), isReal: true)
+    var geometry: NotchGeometry {
+        var geometry = place
+        geometry.openWidth = settings.width
+        return geometry
+    }
     var hotKeyWorks = true
     private(set) var flash: (icon: String, text: String)?
     private(set) var now = Date.now
@@ -90,7 +64,8 @@ final class HubModel {
     let dock: DockModel
     let power = PowerWatcher()
 
-    @ObservationIgnored var requestOpen: (HubTab) -> Void = { _ in }
+    /// Opens the Hubon window. Without a page, it stays on the one you were on.
+    @ObservationIgnored var requestWindow: (HubPage?) -> Void = { _ in }
     /// Opens without taking the keyboard, for things the notch shows by itself.
     @ObservationIgnored var requestShow: (HubTab) -> Void = { _ in }
     @ObservationIgnored var requestClose: () -> Void = {}
@@ -100,16 +75,17 @@ final class HubModel {
     @ObservationIgnored private var flashTask: Task<Void, Never>?
     @ObservationIgnored private var heartbeat: Timer?
 
-    init(defaults: UserDefaults = .standard, system: SystemControl = MacSystem(),
+    init(defaults: UserDefaults = .standard, settings shared: HubSettings? = nil, scenes sharedScenes: ScenesModel? = nil, system: SystemControl = MacSystem(),
          pasteboard: NSPasteboard = .general) {
-        settings = HubSettings(defaults: defaults)
+        let settings = shared ?? HubSettings(defaults: defaults)
+        self.settings = settings
         timer = TimerModel(defaults: defaults)
         player = PlayerModel()
         calendar = CalendarModel()
-        shelf = ShelfModel(defaults: defaults)
+        shelf = ShelfModel(defaults: defaults, keepsFiles: settings.keepsFiles)
         clipboard = ClipboardModel(pasteboard: pasteboard)
         actions = ActionsModel(system: system)
-        scenes = ScenesModel(system: system)
+        scenes = sharedScenes ?? ScenesModel(system: system, defaults: defaults)
         dock = DockModel(defaults: defaults)
 
         timer.onFinish = { [weak self] in
@@ -118,17 +94,27 @@ final class HubModel {
             if self.presentation != .open { self.presentation = .done }
         }
         clipboard.onCopy = { [weak self] in self?.show(flash: "checkmark", "Copied") }
+        if shared == nil {
+            settings.toolsChanged = { [weak self] in self?.toolsChanged() }
+            settings.shelfChanged = { [weak self] in
+                guard let self else { return }
+                self.shelf.keepsFiles = self.settings.keepsFiles
+            }
+        }
+        tab = settings.firstTool
+        lastTool = settings.firstTool
         power.onPluggedIn = { [weak self] in self?.show(flash: "bolt.fill", "\($0)%") }
     }
 
     /// The other parts are sub-apps. The notch is where they report, and where they are controlled.
 
     func connectDock() {
-        dock.requestScreen = { [weak self] in self?.requestShow(.dock) }
+        dock.requestScreen = { [weak self] in self?.requestWindow(.dock) }
         dock.onPermission = { [weak self] isReady in
             guard let self else { return }
             self.scenes.refresh()       // Scenes uses the same Accessibility switch
-            if isReady { self.requestShow(.dock) } else { self.show(flash: "checkmark", "On") }
+            if isReady { self.requestWindow(nil) }
+            self.show(flash: "checkmark", "On")
         }
         dock.start()
     }
@@ -138,11 +124,11 @@ final class HubModel {
         timer.restore()
         player.start()
         calendar.start()
-        clipboard.isOn = settings.rememberCopies
+        clipboard.isOn = settings.isOn(.clips)
         power.start()
         actions.refresh()
         settings.repairLogin()
-        settings.refresh()
+        settings.refreshLogin()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.beat() }
         }
@@ -160,17 +146,48 @@ final class HubModel {
     private func beat() {
         now = .now
         calendar.dropFinished(now: now)
+        if settings.forgetsDaily { clipboard.forget(before: Calendar.current.startOfDay(for: now)) }
+    }
+
+    private func toolsChanged() {
+        clipboard.isOn = settings.isOn(.clips)
+        leaveHiddenTool()
+    }
+
+    /// If you turn off the tool that is showing, the notch goes to your first one.
+    func leaveHiddenTool() { if tab != .command, !settings.isOn(tab) { tab = settings.firstTool } }
+
+    func tool(_ number: Int) -> HubTab? {
+        let tools = settings.tools
+        return tools.indices.contains(number - 1) ? tools[number - 1] : nil
     }
 
     // MARK: Closed state
 
     var ear: Ear? {
         guard geometry.isReal else { return nil }
-        if let flash { return .flash(icon: flash.icon, text: flash.text) }
-        if settings.showEvent, let text = calendar.earText(now: now) { return .event(text) }
-        let playing = settings.showMusic && player.isPlaying
-        let time = settings.showTimer && timer.isRunning ? timer.shortLabel : nil
-        return playing || time != nil ? .activity(player: playing, timer: time) : nil
+        if let flash { return .message(flash.icon, flash.text) }
+        let left = content(settings.left), right = content(settings.right)
+        // The same thing on both sides is split over them: the cover here, its moving bars there.
+        if settings.left == settings.right, left != nil {
+            switch settings.left {
+            case .player: return Ear(left: .art, right: .bars)
+            case .timer: return Ear(left: .ring, right: right)
+            case .event: return Ear(left: .calendar, right: right)
+            case .nothing: break
+            }
+        }
+        return Ear(left: left, right: right)
+    }
+
+    /// nil while there is nothing to show.
+    private func content(_ item: SideItem) -> Ear.Side? {
+        switch item {
+        case .player: player.isPlaying ? .art : nil
+        case .timer: timer.isRunning ? .time(timer.shortLabel) : nil
+        case .event: calendar.earText(now: now).map(Ear.Side.event)
+        case .nothing: nil
+        }
     }
 
     func show(flash icon: String, _ text: String) {
@@ -196,11 +213,12 @@ final class HubModel {
         dock.stepAside()
         now = .now
         refresh(tab)
-        if tab != .dock { afterMoving { $0.dock.refresh() } }
+        afterMoving { $0.dock.refresh() }
     }
 
     func didClose() {
         query = ""
+        asking = nil
     }
 
     /// Asking macOS about these can take a few milliseconds, so let the panel finish moving first.
@@ -218,22 +236,15 @@ final class HubModel {
         case .clips: clipboard.checkAccess()
         case .actions: actions.refresh()
         case .scenes: scenes.refresh()
-        case .settings: afterMoving { $0.settings.refresh() }
-        case .dock: afterMoving { $0.dock.refresh() }
         case .command: dock.loadWindows()
         }
-    }
-
-    func toggleSetting(_ key: HubSettings.Key) {
-        settings.toggle(key)
-        if key == .rememberCopies { clipboard.isOn = settings.rememberCopies }
     }
 
     // MARK: Actions
 
     func run(_ action: QuickAction) {
         switch action {
-        case .keepAwake, .darkMode, .hideIcons, .muteMic:
+        case .keepAwake, .darkMode, .hideIcons, .muteMic, .wifi:
             actions.toggle(action)
         case .screenshot:
             requestClose()
@@ -251,13 +262,30 @@ final class HubModel {
         case .newNote:
             show(.command)
             query = "note "
+        case .lockScreen:
+            requestClose()
+            actions.lockScreen()
+        case .emptyTrash:
+            if settings.asksFirst { asking = action } else { emptyTrash() }
         }
+    }
+
+    /// You said yes.
+    func confirm() {
+        guard asking == .emptyTrash else { return }
+        asking = nil
+        emptyTrash()
+    }
+
+    private func emptyTrash() {
+        requestClose()
+        actions.emptyTrash { [weak self] icon, text in self?.show(flash: icon, text) }
     }
 
     // MARK: Commands
 
     var results: [Command] {
-        let commands = Command.matches(for: query)
+        let commands = Command.matches(for: query, tools: settings.tools)
         switch commands.first {
         case .note: return commands
         case .timer where !query.isEmpty: return commands       // you clearly mean the command
@@ -280,7 +308,10 @@ final class HubModel {
         switch command {
         case .timer(let minutes):
             timer.start(minutes: minutes)
-            show(.home)
+            if settings.homeTimer { finish(.home, "timer", "Started") } else {
+                requestClose()
+                show(flash: "timer", "Started")
+            }
         case .note(let text):
             // Keep what was typed until it is really saved.
             actions.saveNote(text) { [weak self] saved in
@@ -291,16 +322,21 @@ final class HubModel {
             }
             return
         case .scene(let scene):
-            start(scene)
-            show(.scenes)
-        case .keepAwake:
-            actions.toggle(.keepAwake)
-            show(.actions)
+            start(scene)        // already on? Then this tidies its windows again
+            finish(.scenes, HubTab.scenes.icon, scene.name)
+        case .action(let action):
+            run(action)
+            if action == .newNote { return }        // the field now waits for your words
+            if action.isSwitch { finish(.actions, action.icon, "Done") }
         case .open(let tab):
             show(tab)
+        case .customize:
+            requestClose()
+            requestWindow(.notch)
         case .dockPreviews:
             dock.settings.isOn.toggle()
-            show(.dock)
+            requestClose()
+            show(flash: "dock.rectangle", dock.settings.isOn ? "On" : "Off")
         case .window(let window):
             requestClose()
             dock.go(to: window)
@@ -308,8 +344,20 @@ final class HubModel {
         query = ""
     }
 
+    /// Shows the tool where you can see what happened. If you turned that tool off, a short message does it.
+    private func finish(_ tool: HubTab, _ icon: String, _ text: String) {
+        if settings.isOn(tool) { return show(tool) }
+        requestClose()
+        show(flash: icon, text)
+    }
+
     func start(_ scene: WorkScene) {
+        guard scenes.opening == nil else { return }
         scenes.start(scene)
-        if scene.startsTimer, !timer.isRunning { timer.start(minutes: 25) }
+        if scenes[scene].startsTimer, !timer.isRunning { timer.start(minutes: 25) }
+    }
+
+    func toggle(_ scene: WorkScene) {
+        if scenes.active == scene { scenes.end() } else { start(scene) }
     }
 }

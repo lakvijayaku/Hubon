@@ -1,0 +1,17 @@
+{
+  "fill-specializations" : [
+    { "value" : { "linear-gradient" : [ "srgb:0.21961,0.67451,0.72157,1.00000", "srgb:0.00000,0.37255,0.41176,1.00000" ] } },
+    { "appearance" : "dark", "value" : { "linear-gradient" : [ "srgb:0.05098,0.22745,0.25490,1.00000", "srgb:0.02353,0.07843,0.09020,1.00000" ] } }
+  ],
+  "groups" : [
+    { "layers" : [ { "image-name" : "notch.svg", "name" : "notch", "glass" : false } ],
+      "shadow" : { "kind" : "none", "opacity" : 0.5 }, "translucency" : { "enabled" : false, "value" : 0.5 } },
+    { "layers" : [ { "image-name" : "sun.svg", "name" : "sun", "glass" : true } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.4 }, "translucency" : { "enabled" : false, "value" : 0.5 } },
+    { "layers" : [
+        { "image-name" : "light-inner.svg", "name" : "light-inner", "glass" : false, "opacity-specializations" : [ { "value" : 0.42 }, { "appearance" : "dark", "value" : 0.14 }, { "appearance" : "tinted", "value" : 0.12 } ] },
+        { "image-name" : "light-outer.svg", "name" : "light-outer", "glass" : false, "opacity-specializations" : [ { "value" : 0.32 }, { "appearance" : "dark", "value" : 0.1 }, { "appearance" : "tinted", "value" : 0.08 } ] } ],
+      "shadow" : { "kind" : "none", "opacity" : 0.5 }, "translucency" : { "enabled" : false, "value" : 0.5 } }
+  ],
+  "supported-platforms" : { "circles" : [ ], "squares" : "shared" }
+}

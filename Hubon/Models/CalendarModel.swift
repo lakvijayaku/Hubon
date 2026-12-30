@@ -25,6 +25,12 @@ final class CalendarModel {
         refresh()
     }
 
+    /// Quick enough to ask every second. Reads the events only when the answer changed.
+    func checkAccess() {
+        let allowed = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+        if allowed != (access == .granted) { refresh() }
+    }
+
     func refresh() {
         switch EKEventStore.authorizationStatus(for: .event) {
         case .notDetermined: access = .notAsked
@@ -45,6 +51,7 @@ final class CalendarModel {
 
     /// Shows the macOS permission prompt. Only runs when you press Connect.
     func connect() {
+        if access == .denied { return SystemSettings.open(.calendars) }     // macOS asks only once
         Task {
             _ = try? await store.requestFullAccessToEvents()
             refresh()
@@ -91,9 +98,8 @@ final class CalendarModel {
         return nil
     }
 
-    #if DEBUG
+    /// Used by the example in the Hubon window, and by the tests.
     func preview(_ access: Access, _ event: NextEvent?) { self.access = access; next = event }
-    #endif
 
     func openNext() {
         if let link = next?.link { NSWorkspace.shared.open(link); return }

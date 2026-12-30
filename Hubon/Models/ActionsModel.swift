@@ -2,9 +2,11 @@ import AppKit
 import Observation
 
 enum QuickAction: String, CaseIterable {
-    case keepAwake, darkMode, hideIcons, muteMic, screenshot, pickColor, downloads, newNote
+    case keepAwake, darkMode, hideIcons, muteMic, screenshot, pickColor, newNote, downloads, emptyTrash, lockScreen, wifi
 
-    var isSwitch: Bool { [.keepAwake, .darkMode, .hideIcons, .muteMic].contains(self) }
+    static let standard: [QuickAction] = [.keepAwake, .darkMode, .hideIcons, .muteMic, .screenshot, .pickColor, .newNote]
+
+    var isSwitch: Bool { [.keepAwake, .darkMode, .hideIcons, .muteMic, .wifi].contains(self) }
 
     var name: String {
         switch self {
@@ -14,8 +16,42 @@ enum QuickAction: String, CaseIterable {
         case .muteMic: "Mute microphone"
         case .screenshot: "Screenshot"
         case .pickColor: "Pick a color"
-        case .downloads: "Downloads"
+        case .downloads: "Open Downloads"
         case .newNote: "New note"
+        case .emptyTrash: "Empty Trash"
+        case .lockScreen: "Lock screen"
+        case .wifi: "Wi-Fi"
+        }
+    }
+
+    /// Under the name on the big button.
+    var hint: String {
+        switch self {
+        case .keepAwake: "Stops the screen from sleeping"
+        case .darkMode: "Changes your whole Mac"
+        case .hideIcons: "Gives you a clean desktop"
+        case .muteMic: "Works in every app"
+        case .screenshot: "Opens Apple’s screenshot tool"
+        case .pickColor: "Copies the color you click"
+        case .downloads: "Shows the folder in Finder"
+        case .newNote: "Type it here, find it in Notes"
+        case .emptyTrash: "Deletes what’s in it for good"
+        case .lockScreen: "You’ll need your password"
+        case .wifi: "Turns it on or off"
+        }
+    }
+
+    /// What you see when you type a command.
+    var command: String {
+        switch self {
+        case .keepAwake, .muteMic, .wifi: "Turn \(self == .muteMic ? "the microphone" : self == .wifi ? name : "keep awake") on or off"
+        case .darkMode: "Turn dark mode on or off"
+        case .hideIcons: "Show or hide desktop icons"
+        case .screenshot: "Take a screenshot"
+        case .newNote: "Write a new note"
+        case .lockScreen: "Lock the screen"
+        case .emptyTrash: "Empty the Trash"
+        case .pickColor, .downloads: name
         }
     }
 
@@ -29,9 +65,14 @@ enum QuickAction: String, CaseIterable {
         case .pickColor: "eyedropper"
         case .downloads: "folder"
         case .newNote: "square.and.pencil"
+        case .emptyTrash: "trash"
+        case .lockScreen: "lock"
+        case .wifi: "wifi"
         }
     }
 }
+
+enum TrashResult { case emptied, alreadyEmpty, notAllowed, failed }
 
 @Observable
 final class ActionsModel {
@@ -52,15 +93,17 @@ final class ActionsModel {
         if system.isDark { now.insert(.darkMode) }
         if system.iconsHidden { now.insert(.hideIcons) }
         if system.micMuted == true { now.insert(.muteMic) }
-        unavailable = system.micMuted == nil ? [.muteMic] : []
+        let wifi = system.wifiOn
+        if wifi == true { now.insert(.wifi) }
+        unavailable = Set((system.micMuted == nil ? [.muteMic] : []) + (wifi == nil ? [.wifi] : []))
         if !system.isAwake { awakeSince = nil } else if awakeSince == nil { awakeSince = .now }
         on = now
     }
 
     func status(_ action: QuickAction) -> String {
-        guard action.isSwitch else { return "" }
         if needsAccess.contains(action) { return "Allow" }
-        if unavailable.contains(action) { return "No mic" }
+        guard action.isSwitch else { return "" }
+        if unavailable.contains(action) { return action == .wifi ? "No Wi-Fi" : "No mic" }
         return on.contains(action) ? "On" : "Off"
     }
 
@@ -70,6 +113,7 @@ final class ActionsModel {
         case .keepAwake: _ = system.setAwake(turnOn)
         case .hideIcons: system.setIconsHidden(turnOn)
         case .muteMic: _ = system.setMicMuted(turnOn)
+        case .wifi: _ = system.setWifi(turnOn)
         case .darkMode: return switchDark(turnOn)
         default: return
         }
@@ -93,6 +137,25 @@ final class ActionsModel {
         }
     }
 
+    /// Tells you in a word what happened. The first time, macOS asks whether Hubon may control Finder.
+    func emptyTrash(_ done: @escaping (_ icon: String, _ text: String) -> Void) {
+        let wasBlocked = needsAccess.contains(.emptyTrash)
+        Task {
+            let result = await system.emptyTrash()
+            if result == .notAllowed {
+                needsAccess.insert(.emptyTrash)
+                if wasBlocked { SystemSettings.open(.automation) }
+            } else { needsAccess.remove(.emptyTrash) }
+            switch result {
+            case .emptied: done("trash", "Done")
+            case .alreadyEmpty: done("trash", "Empty")
+            case .notAllowed: done("hand.raised", "Allow")
+            case .failed: done("xmark", "Failed")
+            }
+        }
+    }
+
+    func lockScreen() { system.lockScreen() }
     func releaseAll() { _ = system.setAwake(false) }
     func takeScreenshot() { system.openScreenshot() }
     func openDownloads() { system.openDownloads() }

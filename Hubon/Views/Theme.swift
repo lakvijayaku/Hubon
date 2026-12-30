@@ -1,13 +1,30 @@
 import SwiftUI
 
+extension Color {
+    init(hex: Int) {
+        self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+}
+
+/// The colors on the black notch. The Hubon window has its own in `Palette`.
 enum Theme {
-    static let accent = Color(red: 0x8F / 255, green: 0xD3 / 255, blue: 0xE0 / 255)
-    static let card = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
-    static let raised = Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255)
-    static let control = Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3C / 255)
-    static let quiet = Color(red: 0xAE / 255, green: 0xAE / 255, blue: 0xB2 / 255)
-    static let title = Color(red: 0xD1 / 255, green: 0xD1 / 255, blue: 0xD6 / 255)
-    static let icon = Color(red: 0xC7 / 255, green: 0xC7 / 255, blue: 0xCC / 255)
+    static let accent = Color(hex: 0x4CBAC6)    // Tide: what you chose
+    static let sun = Color(hex: 0xFF7A5F)       // Sun: happening right now
+    static let card = Color(hex: 0x1B2224)
+    static let raised = Color(hex: 0x2A3437)
+    static let control = Color(hex: 0x343E41)
+    static let quiet = Color(hex: 0xAAB4B7)
+    static let title = Color(hex: 0xD5DFE1)
+    static let icon = Color(hex: 0xC3CED1)
+}
+
+extension EnvironmentValues {
+    /// Room for content in the open notch. It follows the width you choose.
+    @Entry var hubWidth: CGFloat = 640
+    /// Inner corners follow the outer ones, so nested shapes look like they belong together.
+    @Entry var hubCorner: CGFloat = 20
+    /// True for the example at the top of the Hubon window. It looks the same but never reacts.
+    @Entry var isExample = false
 }
 
 /// The black shape, with small curves where it meets the top edge of the screen. It is drawn at `size`,
@@ -16,18 +33,20 @@ struct NotchShape: Shape {
     var size: CGSize
     var radius: CGFloat
     var shoulder: CGFloat
+    var shift: CGFloat = 0      // to the right, when only one side of the closed notch shows something
 
-    var animatableData: AnimatablePair<CGSize.AnimatableData, AnimatablePair<CGFloat, CGFloat>> {
-        get { AnimatablePair(size.animatableData, AnimatablePair(radius, shoulder)) }
+    var animatableData: AnimatablePair<CGSize.AnimatableData, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>> {
+        get { AnimatablePair(size.animatableData, AnimatablePair(radius, AnimatablePair(shoulder, shift))) }
         set {
             size.animatableData = newValue.first
             radius = newValue.second.first
-            shoulder = newValue.second.second
+            shoulder = newValue.second.second.first
+            shift = newValue.second.second.second
         }
     }
 
     func path(in space: CGRect) -> Path {
-        let rect = CGRect(x: space.midX - size.width / 2 - shoulder, y: space.minY, width: size.width + shoulder * 2, height: size.height)
+        let rect = CGRect(x: space.midX + shift - size.width / 2 - shoulder, y: space.minY, width: size.width + shoulder * 2, height: size.height)
         let left = rect.minX + shoulder, right = rect.maxX - shoulder
         let r = max(0, min(radius, rect.height - shoulder, (right - left) / 2))
         var path = Path()
@@ -73,10 +92,10 @@ struct Pill: View {
 }
 
 extension View {
-    func card(_ color: Color = Theme.card, radius: CGFloat = 16) -> some View {
-        background(LitFill(color: color, shape: .rect(cornerRadius: radius, style: .continuous)))
-            .contentShape(.rect(cornerRadius: radius, style: .continuous))
-    }
+    /// A box that lights up. Without a radius it uses the notch's own inner corner.
+    func card(_ color: Color = Theme.card, radius: CGFloat? = nil) -> some View { modifier(Card(color: color, radius: radius)) }
+    /// A box that only holds other things.
+    func tray() -> some View { modifier(Tray()) }
 
     /// In test builds, records where a control is so the tests can click it. Does nothing in the released app.
     @ViewBuilder func hitTarget(_ name: String) -> some View {
@@ -88,6 +107,22 @@ extension View {
         self
         #endif
     }
+}
+
+private struct Card: ViewModifier {
+    let color: Color
+    let radius: CGFloat?
+    @Environment(\.hubCorner) private var corner
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius ?? corner, style: .continuous)
+        content.background(LitFill(color: color, shape: shape)).contentShape(shape)
+    }
+}
+
+private struct Tray: ViewModifier {
+    @Environment(\.hubCorner) private var corner
+    func body(content: Content) -> some View { content.background(Theme.card, in: .rect(cornerRadius: corner, style: .continuous)) }
 }
 
 #if DEBUG
@@ -115,14 +150,25 @@ struct PressRecorder: View {
 private struct HitRecorder: ViewModifier {
     let name: String
     @State private var id = UUID()
+    @State private var isGone = false       // a page that is fading out keeps moving
+    @Environment(\.isExample) private var isExample
 
     func body(content: Content) -> some View {
+        if isExample { content } else { record(content) }
+    }
+
+    private func record(_ content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                guard !isGone else { return }
                 HitTargets.frames[name] = $0
                 HitTargets.owners[name] = id
             }
-            .onDisappear { if HitTargets.owners[name] == id { HitTargets.frames[name] = nil } }
+            .onChange(of: name) { old, new in       // the same row now shows something else
+                if HitTargets.owners[old] == id { HitTargets.frames[new] = HitTargets.frames.removeValue(forKey: old); HitTargets.owners[new] = id }
+            }
+            .onAppear { isGone = false }
+            .onDisappear { isGone = true; if HitTargets.owners[name] == id { HitTargets.frames[name] = nil } }
     }
 }
 #endif

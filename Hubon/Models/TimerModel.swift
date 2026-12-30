@@ -46,6 +46,13 @@ final class TimerModel {
         defaults.removeObject(forKey: "timerEnd")
     }
 
+    /// A timer that stands still, for the example in the Hubon window.
+    func pose(remaining: Int, total: Int) {
+        self.remaining = remaining
+        self.total = total
+        end = .distantFuture
+    }
+
     func dismissDone() { isDone = false }
 
     /// Picks up a timer that was running when the app last quit.

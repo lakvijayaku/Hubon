@@ -7,6 +7,7 @@ enum Motion {
     static let glide = Animation.spring(duration: 0.3, bounce: 0.12)
     static let content = Animation.smooth(duration: 0.26)
     static let quick = Animation.easeOut(duration: 0.14)
+    static let toggle = Animation.spring(duration: 0.22, bounce: 0.2)
 
     /// The shape makes room first, then the content settles in. Leaving is quicker than arriving.
     static func arrive(reduceMotion: Bool) -> AnyTransition {

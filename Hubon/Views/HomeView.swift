@@ -1,17 +1,29 @@
 import SwiftUI
 
+/// The parts you chose in the Hubon window. The player leads; the other two share the side, or the whole width.
 struct HomeView: View {
     let model: HubModel
+    @Environment(\.hubWidth) private var width
 
     var body: some View {
+        let settings = model.settings
         HStack(spacing: 24) {
-            PlayerView(player: model.player, close: { model.requestClose() }).frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 10) {
-                EventCard(calendar: model.calendar, now: model.now)
-                TimerCard(timer: model.timer)
+            if settings.homePlayer {
+                PlayerView(player: model.player, close: { model.requestClose() }).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: 260)
+            if settings.homeEvent || settings.homeTimer {
+                let cards = Group {
+                    if settings.homeEvent { EventCard(calendar: model.calendar, now: model.now) }
+                    if settings.homeTimer { TimerCard(timer: model.timer) }
+                }
+                if settings.homePlayer {
+                    VStack(spacing: 10) { cards }.frame(width: min(260, width * 0.4))
+                } else {
+                    HStack(spacing: 10) { cards }.frame(height: 118).frame(maxHeight: .infinity)
+                }
+            }
         }
+        .frame(maxHeight: .infinity)
     }
 }
 
@@ -68,7 +80,7 @@ struct TimerCard: View {
                 HStack(spacing: 8) {
                     Text(timer.label)
                         .font(.system(size: timer.remaining >= 3600 ? 24 : 30, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.sun)
                         .contentTransition(.numericText(countsDown: true))
                         .animation(Motion.content, value: timer.remaining)
                         .lineLimit(1)

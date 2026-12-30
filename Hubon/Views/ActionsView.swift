@@ -1,81 +1,90 @@
 import SwiftUI
 
-/// Three kinds of action, three shapes: the one you leave running, the switches, and the things you just press.
+/// Your favorite is the big button. The rest are quiet rows, in the order you chose.
 struct ActionsView: View {
     let model: HubModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            KeepAwakeTile(actions: model.actions) { model.run(QuickAction.keepAwake) }.frame(width: 166)
-            VStack(spacing: 0) {
-                ForEach([QuickAction.darkMode, .hideIcons, .muteMic], id: \.self) { action in
-                    SwitchRow(action: action, actions: model.actions) { model.run(action) }
-                    if action != .muteMic { Hairline(inset: 52) }
+        let chosen = model.settings.actions
+        HStack(spacing: 12) {
+            if let first = chosen.first {
+                BigAction(action: first, actions: model.actions) { model.run(first) }
+                    .frame(width: chosen.count > 1 ? 196 : nil)
+                if chosen.count > 1 { rows(Array(chosen.dropFirst())) }
+            } else {
+                ConnectPrompt(title: "No actions yet", detail: "Pick the ones you want in the Hubon window.", button: "Choose actions") {
+                    model.requestClose()
+                    model.requestWindow(.actions)
                 }
             }
-            .padding(4)
-            .background(Theme.card, in: .rect(cornerRadius: 16, style: .continuous))
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                GridRow { press(.screenshot); press(.pickColor) }
-                GridRow { press(.downloads); press(.newNote) }
-            }
-            .frame(width: 194)
         }
         .animation(Motion.content, value: model.actions.on)
     }
 
-    private func press(_ action: QuickAction) -> some View {
-        Button { model.run(action) } label: {
-            VStack(spacing: 8) {
-                Image(systemName: action.icon).font(.system(size: 19, weight: .medium)).frame(height: 24)
-                Text(action.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+    private func rows(_ actions: [QuickAction]) -> some View {
+        let perColumn = actions.count > 3 ? 3 : actions.count
+        return HStack(spacing: 4) {
+            ForEach(Array(stride(from: 0, to: actions.count, by: perColumn)), id: \.self) { start in
+                VStack(spacing: 0) {
+                    ForEach(start..<start + perColumn, id: \.self) { index in
+                        if index > start { Hairline(inset: 12).opacity(index < actions.count ? 1 : 0) }
+                        if index < actions.count {
+                            ActionRow(action: actions[index], actions: model.actions) { model.run(actions[index]) }
+                        } else { Color.clear }
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .card()
         }
-        .buttonStyle(HubButtonStyle())
-        .hitTarget("action.\(action.rawValue)")
+        .padding(4)
+        .tray()
     }
 }
 
-private struct KeepAwakeTile: View {
+private struct BigAction: View {
+    let action: QuickAction
     let actions: ActionsModel
-    let action: () -> Void
+    let press: () -> Void
 
     var body: some View {
-        let isOn = actions.on.contains(.keepAwake)
-        Button(action: action) {
+        let isOn = actions.on.contains(action)
+        Button(action: press) {
             VStack(alignment: .leading, spacing: 2) {
-                Image(systemName: isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
+                Image(systemName: action.icon)
+                    .symbolVariant(isOn ? .fill : .none)
                     .font(.system(size: 34, weight: .regular))
                     .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(isOn ? .black : Theme.accent)
+                    .frame(height: 40)
                 Spacer(minLength: 0)
-                Text("Keep awake").font(.system(size: 17, weight: .semibold))
-                Group {
-                    if isOn, let since = actions.awakeSince {
-                        Text("Since \(since, format: .dateTime.hour().minute())")
-                    } else {
-                        Text("Stops the screen from sleeping").lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .font(.system(size: 13))
-                .opacity(0.72)
+                Text(action.name).font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                Text(detail(isOn)).font(.system(size: 13)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(isOn ? Color(hex: 0x4B6066) : Theme.quiet)
             }
             .foregroundStyle(isOn ? .black : .white)
-            .padding(16)
+            .padding(18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .card(isOn ? .white : Theme.card)
         }
         .buttonStyle(HubButtonStyle())
-        .accessibilityLabel("Keep awake")
-        .accessibilityValue(actions.status(.keepAwake))
-        .accessibilityAddTraits(.isToggle)
-        .hitTarget("action.keepAwake")
+        .disabled(actions.unavailable.contains(action))
+        .accessibilityLabel(action.name)
+        .accessibilityValue(actions.status(action))
+        .accessibilityAddTraits(action.isSwitch ? .isToggle : [])
+        .hitTarget("action.\(action.rawValue)")
+    }
+
+    private func detail(_ isOn: Bool) -> String {
+        let status = actions.status(action)
+        if status == "Allow" { return "Click again to allow it in System Settings" }
+        if actions.unavailable.contains(action) { return status }
+        if action == .keepAwake, isOn, let since = actions.awakeSince {
+            return "On since \(since.formatted(date: .omitted, time: .shortened))"
+        }
+        return isOn ? "On" : action.hint
     }
 }
 
-private struct SwitchRow: View {
+private struct ActionRow: View {
     let action: QuickAction
     let actions: ActionsModel
     let press: () -> Void
@@ -83,26 +92,22 @@ private struct SwitchRow: View {
     var body: some View {
         let isOn = actions.on.contains(action), status = actions.status(action)
         Button(action: press) {
-            HStack(spacing: 12) {
-                Image(systemName: action.icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(isOn ? .black : .white)
-                    .frame(width: 32, height: 32)
-                    .background(isOn ? .white : Theme.control, in: .circle)
-                Text(action.name).fontWeight(.medium).lineLimit(1)
+            HStack(spacing: 10) {
+                Image(systemName: action.icon).symbolVariant(isOn ? .fill : .none)
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(isOn ? Theme.accent : Theme.icon).frame(width: 20)
+                Text(action.name).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
-                Text(status).font(.system(size: 13)).foregroundStyle(status == "Allow" ? Theme.accent : Theme.quiet).fixedSize()
+                Text(status).font(.system(size: 13)).foregroundStyle(isOn || status == "Allow" ? Theme.accent : Theme.quiet).fixedSize()
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 12)
+            .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .card(radius: 12)
+            .card(radius: 14)
         }
         .buttonStyle(HubButtonStyle())
         .disabled(actions.unavailable.contains(action))
         .accessibilityLabel(action.name)
         .accessibilityValue(status)
-        .accessibilityAddTraits(.isToggle)
+        .accessibilityAddTraits(action.isSwitch ? .isToggle : [])
         .hitTarget("action.\(action.rawValue)")
     }
 }

@@ -5,8 +5,8 @@ struct HoverMachine {
     enum Zone { case outside, notch, ears }
     enum Action: Equatable { case open, close }
 
-    static let notchDelay = 0.1     // sweeping across the menu bar must not open the panel
-    static let earsDelay = 0.3      // the ears sit over the menu bar, so be more careful there
+    var notchDelay = 0.1            // sweeping across the menu bar must not open the panel
+    var earsDelay: Double { notchDelay + 0.2 }      // the ears sit over the menu bar, so be more careful there
     static let closeDelay = 0.28    // forgives a small slip off the edge
 
     private(set) var isOpen = false
@@ -29,11 +29,11 @@ struct HoverMachine {
             return nil
         }
         if enteredAt == nil {
-            if moved { enteredAt = now }
-            return nil
+            guard moved else { return nil }
+            enteredAt = now
         }
-        let delay = zone == .notch ? Self.notchDelay : Self.earsDelay
-        return now - enteredAt! >= delay ? .open : nil
+        let delay = zone == .notch ? notchDelay : earsDelay
+        return now - (enteredAt ?? now) >= delay ? .open : nil
     }
 
     /// Opened from the keyboard, the panel stays until the mouse has visited it and left.

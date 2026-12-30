@@ -65,8 +65,13 @@ private struct LightsUp: ViewModifier {
     @State private var target = HoverTarget()
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.hoverArea) private var hoverArea
+    @Environment(\.isExample) private var isExample
 
     func body(content: Content) -> some View {
+        if isExample { content } else { follow(content) }
+    }
+
+    private func follow(_ content: Content) -> some View {
         content
             .environment(\.isHubHovering, target.isHovering && isEnabled)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { target.frame = $0 }

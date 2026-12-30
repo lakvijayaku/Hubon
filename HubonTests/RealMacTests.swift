@@ -30,8 +30,19 @@ final class RealMacTests: XCTestCase {
         mac.setIconsHidden(before); XCTAssertEqual(MacSystem().iconsHidden, before)
     }
 
+    /// Only reads. Turning Wi-Fi off in a test would cut off whatever you are doing.
+    func testSeesWifi() throws {
+        guard let isOn = MacSystem().wifiOn else { throw XCTSkip("No Wi-Fi") }
+        if isOn { XCTAssertTrue(MacSystem().setWifi(true), "asking for what it already is changes nothing") }
+    }
+
+    /// Checks that macOS still has the function, without locking you out.
+    func testLockScreenExists() {
+        XCTAssertNotNil(dlsym(dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_NOW), "SACLockScreenImmediate"))
+    }
+
     func testShortcutRegisters() {
-        let key = HotKey(key: 45, modifiers: 0x0800) {}
+        let key = HotKey(Shortcut(key: 45, modifiers: [.control, .option, .shift, .command])) {}
         XCTAssertTrue(key.isRegistered)
         key.remove()
     }

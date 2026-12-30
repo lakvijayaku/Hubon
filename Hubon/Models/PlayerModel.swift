@@ -74,6 +74,12 @@ final class PlayerModel {
         setPosition(new.position)
     }
 
+    /// A song that stands still, for the example in the Hubon window.
+    func pose(_ media: Media, art: NSImage) {
+        show(media)
+        self.art = art
+    }
+
     // MARK: Position
 
     private func setPosition(_ seconds: Double) {

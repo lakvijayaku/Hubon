@@ -5,15 +5,11 @@ import SwiftUI
 struct Seascape: View {
     var body: some View {
         ZStack {
-            Self.color(0xF2C9A1)
-            Sun().fill(Self.color(0xE8543F))
-            Wave(top: 78).fill(Self.color(0x2C7F8C))
-            Wave(top: 102).fill(Self.color(0x0F3C49))
+            Color(hex: 0xFFC4B7)
+            Sun().fill(Color(hex: 0xEC5639))
+            Wave(top: 78).fill(Color(hex: 0x2CA0AC))
+            Wave(top: 102).fill(Color(hex: 0x004C53))
         }
-    }
-
-    private static func color(_ hex: Int) -> Color {
-        Color(red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
     }
 
     private static func fit(_ path: Path, _ rect: CGRect) -> Path {

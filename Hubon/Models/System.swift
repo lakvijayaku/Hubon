@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import CoreWLAN
 import IOKit.ps
 import IOKit.pwr_mgt
 
@@ -21,6 +22,10 @@ protocol SystemControl: AnyObject {
     var isDark: Bool { get }
     var iconsHidden: Bool { get }
     var micMuted: Bool? { get }     // nil when there is no microphone
+    var wifiOn: Bool? { get }       // nil when there is no Wi-Fi
+    func setWifi(_ on: Bool) -> Bool
+    func emptyTrash() async -> TrashResult
+    func lockScreen()
     func setAwake(_ on: Bool) -> Bool
     func setDark(_ on: Bool) async -> Bool
     func setIconsHidden(_ on: Bool)
@@ -29,7 +34,7 @@ protocol SystemControl: AnyObject {
     func openDownloads()
     func pickColor(_ done: @escaping (String?) -> Void)
     func saveNote(_ text: String) async -> Bool
-    func open(scene: WorkScene, in area: NSRect) async -> ScenesModel.Outcome
+    func open(_ windows: [SceneWindow], in area: NSRect) async -> ScenesModel.Outcome
     func playDoneSound()
 }
 
@@ -159,8 +164,35 @@ final class MacSystem: SystemControl {
         """, arguments: [Self.noteHTML(text)]).ok
     }
 
-    func open(scene: WorkScene, in area: NSRect) async -> ScenesModel.Outcome {
-        await SceneRunner.run(scene, in: area)
+    func open(_ windows: [SceneWindow], in area: NSRect) async -> ScenesModel.Outcome {
+        await SceneRunner.run(windows, in: area)
+    }
+
+    var wifiOn: Bool? { CWWiFiClient.shared().interface()?.powerOn() }
+
+    func setWifi(_ on: Bool) -> Bool {
+        guard let wifi = CWWiFiClient.shared().interface() else { return false }
+        do { try wifi.setPower(on); return true } catch { return false }
+    }
+
+    func emptyTrash() async -> TrashResult {
+        // Finder does the deleting, exactly as if you chose Empty Trash there.
+        let result = await AppleScript.run("""
+        tell application id "com.apple.finder"
+            if (count of items of trash) is 0 then return "empty"
+            empty trash
+            return "done"
+        end tell
+        """)
+        if result.ok { return result.output == "empty" ? .alreadyEmpty : .emptied }
+        return result.error.contains("-1743") ? .notAllowed : .failed
+    }
+
+    /// Apple has no public way for an app to lock the screen at once, so this uses the one the Apple menu uses.
+    func lockScreen() {
+        guard let library = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_NOW),
+              let symbol = dlsym(library, "SACLockScreenImmediate") else { return }
+        _ = unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)()
     }
 
     func playDoneSound() { NSSound(named: "Glass")?.play() }

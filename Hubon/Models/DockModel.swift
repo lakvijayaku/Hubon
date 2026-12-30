@@ -30,7 +30,7 @@ final class DockModel {
 
     /// Told when a switch was turned on, and whether that was the last one.
     @ObservationIgnored var onPermission: (_ isReady: Bool) -> Void = { _ in }
-    /// Told to open the Dock screen, for example from the box's own "Turn on" button.
+    /// Told to open the Dock page of the Hubon window, for example from the box's own "Turn on" button.
     @ObservationIgnored var requestScreen: () -> Void = {}
 
     // Tests replace all of these, so they never touch real permissions, windows or apps.
@@ -145,6 +145,13 @@ final class DockModel {
     }
 
     // MARK: Jumping to a window by name
+
+    /// Examples for the Hubon window.
+    func pose(_ windows: [OpenWindow]) {
+        canSeeDock = true
+        canSeeWindows = true
+        self.windows = windows
+    }
 
     func loadWindows() {
         guard canSeeDock else { return }

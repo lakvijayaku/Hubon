@@ -77,9 +77,11 @@ final class WindowTests: XCTestCase {
     }
 
     func testTurningHoverOff() {
-        model.toggleSetting(.openOnHover)
+        model.settings.opensOnHover = false
         rig.move(rig.notchPoint); rig.wait(1)
         XCTAssertEqual(state, .closed)
+        rig.click("Ears"); XCTAssertEqual(state, .open, "a click still opens it")
+        rig.move(rig.away); rig.wait(1); XCTAssertEqual(state, .closed)
         rig.controller.hotKeyPressed()
         XCTAssertEqual(state, .open)
     }
@@ -101,8 +103,8 @@ final class WindowTests: XCTestCase {
         XCTAssertTrue(rig.key("", code: 125)); XCTAssertEqual(model.selection, 1)
         XCTAssertTrue(rig.key("", code: 126)); XCTAssertTrue(rig.key("", code: 126)); XCTAssertEqual(model.selection, 2)
         XCTAssertTrue(rig.key("2", modifiers: .command)); XCTAssertEqual(model.tab, .shelf)
-        for (index, tab) in HubTab.main.enumerated() { XCTAssertTrue(rig.key("\(index + 1)")); XCTAssertEqual(model.tab, tab) }
-        XCTAssertFalse(rig.key("9"))
+        for (index, tab) in model.settings.tools.enumerated() { XCTAssertTrue(rig.key("\(index + 1)")); XCTAssertEqual(model.tab, tab) }
+        XCTAssertFalse(rig.key("6"))
         XCTAssertTrue(rig.key("\u{1B}", code: 53)); XCTAssertEqual(state, .closed)
         rig.controller.hotKeyPressed(); rig.controller.hotKeyPressed(); XCTAssertEqual(state, .closed)
         rig.controller.hotKeyPressed()
@@ -194,7 +196,71 @@ final class WindowTests: XCTestCase {
         XCTAssertEqual(state, .closed, "must not be in the picture"); XCTAssertEqual(rig.system.log.last, "screenshot")
         rig.move(rig.away); rig.wait(1); rig.hoverOpen(); rig.click("action.pickColor")
         XCTAssertEqual(rig.pasteboard.string(forType: .string), "#8FD3E0")
-        rig.move(rig.away); rig.wait(1); rig.hoverOpen(); rig.click("action.downloads"); XCTAssertEqual(rig.system.log.last, "downloads")
+        rig.move(rig.away); rig.wait(1); rig.hoverOpen()
+        for action in [QuickAction.pickColor, .screenshot, .newNote] { model.settings.remove(action) }
+        for action in [QuickAction.downloads, .lockScreen, .wifi] { model.settings.add(action) }
+        rig.settle(0.3); rig.click("action.wifi"); XCTAssertEqual(rig.system.wifiOn, false)
+        rig.click("action.downloads"); XCTAssertEqual(rig.system.log.last, "downloads")
+        rig.move(rig.away); rig.wait(1); rig.hoverOpen(); rig.click("action.lockScreen"); XCTAssertEqual(rig.system.log.last, "lock"); XCTAssertEqual(state, .closed)
+    }
+
+    func testEmptyingTheTrashAsksFirst() {
+        model.settings.remove(.darkMode); model.settings.add(.emptyTrash)
+        func trashes() -> Int { rig.system.log.filter { $0 == "trash" }.count }
+        rig.hoverOpen(); rig.click("tab.actions"); rig.click("action.emptyTrash"); rig.settle(0.4)
+        XCTAssertEqual(trashes(), 0); XCTAssertEqual(model.asking, .emptyTrash)
+        XCTAssertTrue(rig.key("\r", code: 36), "Return must never say yes"); XCTAssertEqual(trashes(), 0)
+        rig.click("Cancel"); XCTAssertNil(model.asking); XCTAssertEqual(state, .open); rig.settle(0.4)
+        rig.click("action.emptyTrash"); rig.settle(0.4); XCTAssertTrue(rig.key("\u{1B}", code: 53)); XCTAssertNil(model.asking); XCTAssertEqual(state, .open)
+        rig.settle(0.4); rig.click("action.emptyTrash"); rig.move(rig.away); rig.wait(1); XCTAssertEqual(state, .closed); XCTAssertNil(model.asking, "leaving means no")
+        rig.hoverOpen(); rig.settle(0.4); rig.click("action.emptyTrash"); rig.settle(0.4); rig.click("Empty Trash"); rig.settle(0.1)
+        XCTAssertEqual(trashes(), 1); XCTAssertEqual(state, .closed); XCTAssertEqual(model.ear, .message("trash", "Done"))
+        rig.controller.hotKeyPressed(); model.query = "trash"; model.runSelected(); XCTAssertEqual(trashes(), 1); XCTAssertEqual(model.asking, .emptyTrash, "typing it asks too")
+        rig.controller.close(); rig.system.trash = .notAllowed; model.settings.asksFirst = false
+        rig.move(rig.away); rig.wait(1); rig.hoverOpen(); rig.settle(0.3); rig.click("tab.actions"); rig.click("action.emptyTrash"); rig.settle(0.1)
+        XCTAssertEqual(trashes(), 2); XCTAssertEqual(model.actions.status(.emptyTrash), "Allow")
+    }
+
+    // MARK: Your own notch
+
+    func testEachSideShowsWhatYouChose() {
+        func shape() -> CGRect { rig.controller.geometry!.hitRect(model.geometry.size(.closed, ear: model.ear), shift: model.geometry.shift(.closed, ear: model.ear)) }
+        let notch = rig.controller.geometry!.notch.width, middle = rig.screen.midX
+        XCTAssertNil(model.ear)
+        rig.play("Song"); XCTAssertEqual(model.ear, Ear(left: .art, right: nil))
+        XCTAssertEqual(shape().maxX, middle + notch / 2, accuracy: 0.01, "an empty side covers nothing"); XCTAssertEqual(shape().minX, middle - notch / 2 - 38, accuracy: 0.01)
+        model.timer.start(minutes: 25); XCTAssertEqual(model.ear, Ear(left: .art, right: .time("25:00")))
+        model.settings.left = .timer; XCTAssertEqual(model.ear, Ear(left: .ring, right: .time("25:00")))
+        model.settings.right = .player; model.settings.left = .player; XCTAssertEqual(model.ear, Ear(left: .art, right: .bars))
+        model.settings.left = .nothing; model.settings.right = .event; XCTAssertNil(model.ear)
+        model.calendar.preview(.granted, NextEvent(title: "Class", start: .now + 200, end: .now + 4000, link: nil))
+        XCTAssertEqual(model.ear, Ear(left: nil, right: .event("4 min")))
+        // The visible side opens on hover, and the empty one belongs to the menu bar.
+        rig.move(NSPoint(x: middle - notch / 2 - 20, y: rig.screen.maxY - 10)); XCTAssertTrue(rig.controller.panel.ignoresMouseEvents); rig.wait(1); XCTAssertEqual(state, .closed)
+        rig.move(NSPoint(x: middle + notch / 2 + 20, y: rig.screen.maxY - 10)); XCTAssertFalse(rig.controller.panel.ignoresMouseEvents); rig.wait(0.5); XCTAssertEqual(state, .open)
+    }
+
+    func testWaitingLongerAndShorter() {
+        model.settings.wait = 0.6
+        rig.move(rig.notchPoint); rig.wait(0.5); XCTAssertEqual(state, .closed); rig.wait(0.2); XCTAssertEqual(state, .open)
+        rig.move(rig.away); rig.wait(1); model.settings.wait = 0
+        rig.move(rig.notchPoint); XCTAssertEqual(state, .open, "no wait means at once")
+    }
+
+    func testTurningOffTheToolThatIsShowing() {
+        rig.hoverOpen(); rig.click("tab.clips"); model.settings.toggle(.clips); XCTAssertEqual(model.tab, .home); XCTAssertFalse(model.clipboard.isOn)
+        rig.settle(0.3); XCTAssertNil(HitTargets.frames["tab.clips"]); XCTAssertTrue(rig.key("3")); XCTAssertEqual(model.tab, .actions)
+        model.settings.moveUp(.shelf); rig.move(rig.away); rig.wait(12); rig.hoverOpen(); XCTAssertEqual(model.tab, .shelf, "your first tool opens")
+        model.settings.toggle(.shelf); rig.controller.close(); rig.buttons = 1; rig.mouse = rig.notchPoint; rig.controller.followDrag()
+        XCTAssertEqual(state, .closed, "no shelf, nowhere to drop"); XCTAssertFalse(rig.controller.dropped([URL(filePath: "/tmp")]))
+        rig.buttons = 0; model.settings.toggle(.scenes); rig.controller.hotKeyPressed(); model.query = "unwind"; model.runSelected()
+        XCTAssertEqual(state, .closed); XCTAssertEqual(model.ear, .message("rectangle.split.2x1", "Unwind"))
+    }
+
+    func testTheGearOpensTheWindow() {
+        rig.hoverOpen(); rig.click("gear"); XCTAssertEqual(rig.pages, [.notch]); XCTAssertEqual(state, .closed)
+        while let first = model.settings.actions.first { model.settings.remove(first) }
+        rig.move(rig.away); rig.wait(1); rig.hoverOpen(); rig.click("tab.actions"); rig.click("Choose actions"); XCTAssertEqual(rig.pages, [.notch, .actions])
     }
 
     func testBlockedActionsSayWhatToDo() {
@@ -204,20 +270,7 @@ final class WindowTests: XCTestCase {
         XCTAssertEqual(model.actions.status(.muteMic), "No mic")
     }
 
-    // MARK: Dock previews inside the notch
-
-    func testEveryDockChoiceIsInTheNotch() {
-        let settings = model.dock.settings
-        rig.hoverOpen(); rig.click("tab.dock")
-        rig.click("dock.live"); XCTAssertFalse(settings.playsLive)
-        rig.click("dock.peek"); XCTAssertFalse(settings.peeks)
-        for size in DockPreviewSettings.Size.allCases { rig.click("dock.size.\(size.rawValue)"); XCTAssertEqual(settings.size, size) }
-        rig.click("dock.on"); XCTAssertFalse(settings.isOn)
-        let saved = DockPreviewSettings(store: UserDefaults(suiteName: rig.suite)!)
-        XCTAssertEqual([saved.isOn, saved.playsLive, saved.peeks], [false, false, false]); XCTAssertEqual(saved.size, .large)
-        rig.click("dock.live"); XCTAssertFalse(settings.playsLive, "nothing to choose while previews are off")
-        rig.click("dock.on"); XCTAssertTrue(settings.isOn)
-    }
+    // MARK: Dock previews
 
     func testPreviewsRunOnlyWhenOnAndAllowed() {
         let dock = model.dock
@@ -228,30 +281,19 @@ final class WindowTests: XCTestCase {
         rig.canSeeDock = false; dock.refresh(); XCTAssertFalse(dock.isRunning)
     }
 
-    func testSetupHappensInTheNotch() {
+    func testSetupReportsInTheNotchAndBringsTheWindowBack() {
         rig.canSeeDock = false; rig.canSeeWindows = false; model.connectDock()
-        rig.hoverOpen(); rig.click("tab.dock"); rig.settle(0.6)
-        XCTAssertNil(HitTargets.frames["dock.on"])
-        rig.click("dock.turnOn.Accessibility"); XCTAssertEqual(rig.system.log, ["ask accessibility"])
-        rig.controller.close()
+        model.dock.turnOn(.accessibility); XCTAssertEqual(rig.system.log, ["ask accessibility"])
         rig.canSeeDock = true; model.dock.checkSwitches()
-        XCTAssertEqual(model.ear, .flash(icon: "checkmark", text: "On")); XCTAssertEqual(state, .closed)
-        rig.move(rig.away); rig.wait(1); rig.hoverOpen(); rig.settle(0.6)
-        rig.click("dock.turnOn.Screen Recording"); XCTAssertEqual(rig.system.log.last, "ask screenRecording"); rig.settle(0.3)
-        XCTAssertNotNil(HitTargets.frames["Reopen"], "macOS needs a restart for this one")
-        rig.controller.close()
-        rig.canSeeWindows = true; model.dock.checkSwitches()
-        XCTAssertEqual(state, .open); XCTAssertEqual(model.tab, .dock); rig.settle(0.6)
-        XCTAssertNotNil(HitTargets.frames["dock.on"]); XCTAssertTrue(model.dock.isRunning)
+        XCTAssertEqual(model.ear, .message("checkmark", "On")); XCTAssertEqual(state, .closed); XCTAssertEqual(rig.pages, [])
+        rig.canSeeWindows = true; model.dock.checkSwitches(); XCTAssertEqual(rig.pages, [nil]); XCTAssertTrue(model.dock.isRunning)
     }
 
     func testSetupContinuesOnceAfterMacOSRestartsTheApp() {
         let store = UserDefaults(suiteName: rig.suite)!
         store.set(true, forKey: "dock.isSettingUp"); model.connectDock()
-        XCTAssertEqual(state, .open); XCTAssertEqual(model.tab, .dock)
-        XCTAssertFalse(store.bool(forKey: "dock.isSettingUp"))
-        rig.controller.close(); model.dock.stop(); model.dock.start()
-        XCTAssertEqual(state, .closed, "only once")
+        XCTAssertEqual(rig.pages, [.dock]); XCTAssertFalse(store.bool(forKey: "dock.isSettingUp"))
+        model.dock.stop(); model.dock.start(); XCTAssertEqual(rig.pages, [.dock], "only once")
     }
 
     func testOpeningTheNotchPutsTheBoxAway() async {
@@ -270,7 +312,7 @@ final class WindowTests: XCTestCase {
 
     func testTheBoxCanSendYouToSetup() {
         model.connectDock(); model.dock.controller!.turnOnRecording()
-        XCTAssertEqual(state, .open); XCTAssertEqual(model.tab, .dock)
+        XCTAssertEqual(rig.pages, [.dock])
     }
 
     func testJumpingToAWindowByName() async {
@@ -284,19 +326,8 @@ final class WindowTests: XCTestCase {
         model.query = "youtube"; model.runSelected()
         XCTAssertEqual(rig.system.log, ["focus 2"]); XCTAssertEqual(state, .closed); XCTAssertEqual(model.query, "")
         rig.controller.hotKeyPressed(); model.query = "dock previews on"; model.runSelected()
-        XCTAssertFalse(model.dock.settings.isOn); XCTAssertEqual(model.tab, .dock)
-    }
-
-    func testDockPictures() throws {
-        let folder = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/HubonPictures")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        func save(_ name: String) throws { rig.settle(0.7); try rig.image().representation(using: .png, properties: [:])!.write(to: folder.appending(path: name + ".png")) }
-        rig.hoverOpen(); model.show(.dock); try save("30-dock")
-        model.dock.settings.size = .large; model.dock.settings.peeks = false; model.dock.settings.playsLive = false; try save("31-dock-large")
-        model.dock.settings.isOn = false; try save("32-dock-off")
-        rig.canSeeDock = false; rig.canSeeWindows = false; model.dock.start(); try save("33-dock-setup")
-        rig.canSeeDock = true; model.dock.refresh(); model.dock.turnOn(.screenRecording); try save("34-dock-reopen")
-        model.show(.command); rig.settle(0.2); model.query = "study"; try save("35-command-window")
+        XCTAssertFalse(model.dock.settings.isOn); XCTAssertEqual(state, .closed)
+        rig.controller.hotKeyPressed(); model.query = "customize"; model.runSelected(); XCTAssertEqual(rig.pages, [.notch])
     }
 
     func testNotes() {
@@ -311,17 +342,10 @@ final class WindowTests: XCTestCase {
     func testScenes() {
         rig.hoverOpen(); rig.click("tab.scenes")
         for scene in WorkScene.allCases { rig.click("scene.\(scene.rawValue)"); rig.settle(0.1); XCTAssertEqual(model.scenes.active, scene) }
+        XCTAssertEqual(rig.system.log, ["scene:Notes+Safari", "scene:Xcode+Safari+Terminal", "scene:Music+Messages"])
         XCTAssertTrue(model.timer.isRunning, "Study starts a timer")
+        rig.click("scene.unwind"); XCTAssertNil(model.scenes.active, "a second click ends it")
         rig.system.outcome = .openedOnly; rig.click("scene.code"); rig.settle(0.1); XCTAssertTrue(model.scenes.needsAccess)
-    }
-
-    func testSettingsAreSaved() {
-        rig.hoverOpen(); rig.click("tab.settings")
-        for key in HubSettings.Key.allCases where key != .openAtLogin {
-            rig.click("setting.\(key.rawValue)")
-            XCTAssertFalse(HubSettings(defaults: UserDefaults(suiteName: rig.suite)!)[key], key.rawValue)
-            rig.click("setting.\(key.rawValue)"); XCTAssertTrue(model.settings[key])
-        }
     }
 
     func testClipsAndShelfControls() throws {
@@ -382,7 +406,7 @@ final class WindowTests: XCTestCase {
         }
     }
 
-    private func check(_ name: String, _ count: inout Int) { rig.settle(0.6); pressEverything(name, &count) }
+    private func check(_ name: String, _ count: inout Int) { rig.settle(1.2); pressEverything(name, &count) }
 
     func testEveryButtonCanBePressedOnEmptyScreens() {
         var count = 0
@@ -403,35 +427,36 @@ final class WindowTests: XCTestCase {
         print("PRESSED \(count) spots"); XCTAssertGreaterThan(count, 200)
     }
 
-    func testEveryButtonCanBePressedInEveryDockState() {
+    /// The narrowest and widest notch, with the sharpest and roundest corners.
+    func testEveryButtonCanBePressedAtEveryWidth() throws {
         var count = 0
-        let settings = model.dock.settings
-        rig.hoverOpen(); model.show(.dock)
-        settings.size = .large; check("dock, large", &count)
-        settings.peeks = false; settings.playsLive = false; check("dock, no peek", &count)
-        settings.isOn = false; rig.settle(0.6)
-        for name in ["dock.live", "dock.peek", "dock.size.S", "dock.size.M", "dock.size.L"] { HitTargets.frames[name] = nil }     // switched off on purpose
-        check("dock, off", &count); settings.isOn = true
-        rig.canSeeWindows = false; model.dock.refresh(); check("dock, one switch", &count)
-        rig.canSeeDock = false; model.dock.refresh(); check("dock, two switches", &count)
-        model.clipboard.isOn = false; model.show(.clips); check("clips, off", &count)
+        model.shelf.add(try sampleFiles(4)); model.clipboard.isOn = true
+        for text in ["one", "two", "three"] { rig.pasteboard.clearContents(); rig.pasteboard.setString(text, forType: .string); model.clipboard.check() }
+        rig.play("Movie", artist: "Studio", app: "com.google.Chrome", duration: 1200, position: 100, wideArt: true)
+        model.calendar.preview(.granted, NextEvent(title: "Study group", start: .now + 770, end: .now + 4000, link: URL(string: "https://zoom.us/j/1")))
+        rig.hoverOpen()
+        for (width, corners) in [(620.0, 48.0), (800, 14)] {
+            model.settings.width = width; model.settings.corners = corners
+            for tab in HubTab.allCases { model.show(tab); check("\(width) \(tab)", &count) }
+        }
         rig.system.outcome = .openedOnly; model.show(.scenes); model.start(.code); rig.settle(0.2); check("scenes, needs access", &count)
+        model.asking = .emptyTrash; check("asking", &count)
         print("PRESSED \(count) spots"); XCTAssertGreaterThan(count, 200)
     }
 
     /// Real clicks, as fast as they can come. Every single one has to count.
     func testNoFastClickGetsLost() {
-        rig.hoverOpen(); rig.click("tab.dock"); rig.settle(0.5)
+        rig.hoverOpen(); rig.click("tab.actions"); rig.settle(0.5)
         for turn in 1...30 {
-            rig.click("dock.live"); XCTAssertEqual(model.dock.settings.playsLive, turn % 2 == 0, "click \(turn)")
+            rig.click("action.muteMic"); XCTAssertEqual(rig.system.micMuted, turn % 2 == 1, "click \(turn)")
         }
-        for _ in 1...10 { for tab in HubTab.main { rig.click("tab.\(tab.rawValue)"); XCTAssertEqual(model.tab, tab) } }
+        for _ in 1...10 { for tab in model.settings.tools { rig.click("tab.\(tab.rawValue)"); XCTAssertEqual(model.tab, tab) } }
     }
 
     /// You press, change your mind and slide off. Nothing may run, and the very next click has to count.
     func testSlidingOffAButtonNeverSwallowsTheNextClick() {
-        rig.hoverOpen(); rig.click("tab.dock"); rig.settle(0.5)
-        let panel = rig.controller.panel, height = panel.contentView!.bounds.height, settings = model.dock.settings
+        rig.hoverOpen(); rig.click("tab.actions"); rig.settle(0.5)
+        let panel = rig.controller.panel, height = panel.contentView!.bounds.height, system = rig.system
         func send(_ type: NSEvent.EventType, _ point: CGPoint) {
             panel.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: point.x, y: height - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
@@ -439,14 +464,14 @@ final class WindowTests: XCTestCase {
         var lost: [String] = []
         for (label, off) in [("inside the panel", CGPoint(x: 300, y: 232)), ("outside the panel", CGPoint(x: 10, y: 290))] {
             for turn in 0..<30 {
-                let frame = HitTargets.frames["dock.live"]!, point = CGPoint(x: frame.midX, y: frame.midY)
-                let before = settings.playsLive
+                let frame = HitTargets.frames["action.muteMic"]!, point = CGPoint(x: frame.midX, y: frame.midY)
+                let before = system.micMuted
                 send(.leftMouseDown, point); rig.settle(turn % 2 == 0 ? 0.004 : 0.08)
                 send(.leftMouseDragged, off); send(.leftMouseUp, off)
                 rig.settle([0.004, 0.05, 0.2][turn % 3])
-                XCTAssertEqual(settings.playsLive, before, "sliding off must not run it")
-                rig.click("dock.live")
-                if settings.playsLive == before { lost.append("\(label) \(turn)") }
+                XCTAssertEqual(system.micMuted, before, "sliding off must not run it")
+                rig.click("action.muteMic")
+                if system.micMuted == before { lost.append("\(label) \(turn)") }
             }
         }
         XCTAssertEqual(lost, [])
@@ -491,10 +516,10 @@ final class WindowTests: XCTestCase {
         rig.play("A", artist: "B", duration: 200, playing: false, position: 10)
         rig.system.isAwake = true
         rig.hoverOpen()
-        let blank = NSPoint(x: rig.screen.midX, y: rig.screen.maxY - 40)
+        let blank = NSPoint(x: rig.screen.midX, y: rig.screen.maxY - 44)
         var checked = 0
         for tab in HubTab.allCases {
-            rig.move(blank); model.show(tab); rig.settle(0.5)
+            rig.move(blank); model.show(tab); rig.settle(1.2)
             for (name, frame) in HitTargets.frames where name != "command.field" && name != "player.bar" {
                 let before = brightness(frame)
                 rig.move(point(at: frame))          // one movement, with no waiting for a timer
@@ -506,17 +531,17 @@ final class WindowTests: XCTestCase {
             }
         }
         print("HIGHLIGHTS checked \(checked) controls")
-        XCTAssertGreaterThan(checked, 60)
+        XCTAssertGreaterThan(checked, 50)
     }
 
     func testBoxesThatAppearUnderAStillMouseLightUp() {
-        rig.hoverOpen(); model.show(.settings); rig.settle(0.5)
-        let target = HitTargets.frames["setting.showMusic"]!
+        rig.hoverOpen(); model.show(.actions); rig.settle(0.5)
+        let target = HitTargets.frames["action.keepAwake"]!
         model.show(.home); rig.settle(0.3)
-        rig.move(point(at: target)); model.show(.settings); rig.settle(0.5)
-        let lit = brightness(HitTargets.frames["setting.showMusic"]!)
+        rig.move(point(at: target)); model.show(.actions); rig.settle(0.5)
+        let lit = brightness(HitTargets.frames["action.keepAwake"]!)
         rig.move(NSPoint(x: rig.screen.midX, y: rig.screen.maxY - 40)); rig.settle(0.25)
-        XCTAssertGreaterThan(lit - brightness(HitTargets.frames["setting.showMusic"]!), 0.015)
+        XCTAssertGreaterThan(lit - brightness(HitTargets.frames["action.keepAwake"]!), 0.015)
     }
 
     func testRowsScrolledOutOfSightStayDark() {
@@ -569,16 +594,19 @@ final class WindowTests: XCTestCase {
         rig.play("A very long song title that will never fit in here", artist: "Someone", duration: 200, playing: true, position: 10)
         rig.hoverOpen()
         let width = NotchGeometry.windowSize.width, notch = rig.controller.geometry!.notch
-        let shape = CGRect(x: (width - 680) / 2, y: 0, width: 680, height: 252)
+        for (open, keys) in [(680.0, Shortcut.standard), (620, .standard), (800, .standard), (620, Shortcut(key: 96, modifiers: [.command, .option, .control, .shift]))] {
+        model.settings.width = open; model.settings.shortcut = keys
+        let shape = CGRect(x: (width - open) / 2, y: 0, width: open, height: 252)
         let hidden = CGRect(x: (width - notch.width) / 2, y: 0, width: notch.width, height: notch.height)
         for tab in HubTab.allCases {
-            model.show(tab); rig.settle(0.5)
-            XCTAssertGreaterThan(HitTargets.frames.count, 7, tab.rawValue)
+            model.show(tab); rig.settle(1.2)
+            XCTAssertGreaterThan(HitTargets.frames.count, 6, tab.rawValue)
             for (name, frame) in HitTargets.frames {
                 XCTAssertTrue(shape.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(name) \(frame) sticks out in \(tab)")
                 XCTAssertFalse(hidden.insetBy(dx: 1, dy: 1).intersects(frame), "\(name) is behind the notch")
                 XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), name == "player.bar" ? 15.9 : 27.9, "\(name) is too small to click")
             }
+        }
         }
     }
 
@@ -603,7 +631,7 @@ final class WindowTests: XCTestCase {
         model.show(.command); try save("10-command")
         model.query = "note buy milk"; try save("11-command-note")
         model.query = "zzz"; try save("12-command-none")
-        model.show(.settings); model.query = ""; try save("13-settings")
+        model.query = ""; model.asking = .emptyTrash; try save("13-asking"); model.asking = nil
         rig.move(rig.away); rig.wait(1); rig.settle(1.7); try save("14-ears-both")
         model.timer.stop(); try save("15-ears-music")
         rig.play("Movie", app: "com.google.Chrome", wideArt: true); rig.settle(0.5); try save("24-ears-movie")

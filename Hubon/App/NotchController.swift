@@ -28,7 +28,8 @@ final class HubHostingView: NSHostingView<HubView> {
 final class NotchController {
     let model: HubModel
     let panel: NotchPanel
-    private(set) var geometry: NotchGeometry?
+    var geometry: NotchGeometry? { hasScreen ? model.geometry : nil }
+    private var hasScreen = false
     private(set) var hover = HoverMachine()
 
     /// Tests replace these three, so they never touch the real mouse.
@@ -55,6 +56,7 @@ final class NotchController {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        panel.canHide = false       // Command-H hides the Hubon window, never the notch
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
@@ -69,7 +71,6 @@ final class NotchController {
         view.onDropFiles = { [weak self] in self?.dropped($0) ?? false }
         panel.contentView = view
 
-        model.requestOpen = { [weak self] tab in self?.open(tab: tab, keyboard: true) }
         model.requestShow = { [weak self] tab in self?.open(tab: tab) }
         model.requestClose = { [weak self] in self?.close() }
         model.requestKeyboard = { [weak self] in self?.takeKeyboard() }
@@ -82,9 +83,12 @@ final class NotchController {
     // MARK: Window
 
     func place() {
-        geometry = NotchGeometry.current()
-        guard let geometry else { return panel.orderOut(nil) }
-        model.geometry = geometry
+        guard let geometry = NotchGeometry.current() else {
+            hasScreen = false
+            return panel.orderOut(nil)
+        }
+        hasScreen = true
+        model.place = geometry
         panel.setFrame(geometry.windowFrame, display: true)
         panel.orderFrontRegardless()
     }
@@ -131,8 +135,36 @@ final class NotchController {
             return event
         }) { monitors.append(monitor) }
 
-        hotKey = HotKey(key: 45, modifiers: 0x0800) { [weak self] in self?.hotKeyPressed() }  // 45 = N, 0x0800 = Option
+        listenForShortcut()
+    }
+
+    // MARK: Shortcut
+
+    func listenForShortcut() {
+        hotKey?.remove()
+        hotKey = HotKey(model.settings.shortcut) { [weak self] in self?.hotKeyPressed() }
         model.hotKeyWorks = hotKey?.isRegistered ?? false
+    }
+
+    /// While you record new keys, the old ones must reach the window instead of opening the notch.
+    func pauseShortcut() {
+        hotKey?.remove()
+        hotKey = nil
+    }
+
+    /// Keeps the old keys when macOS refuses the new ones.
+    func use(_ shortcut: Shortcut) -> Bool {
+        pauseShortcut()
+        let new = HotKey(shortcut) { [weak self] in self?.hotKeyPressed() }
+        guard new.isRegistered else {
+            new.remove()
+            listenForShortcut()
+            return false
+        }
+        hotKey = new
+        model.settings.shortcut = shortcut
+        model.hotKeyWorks = true
+        return true
     }
 
     func shutDown() {
@@ -145,20 +177,21 @@ final class NotchController {
 
     // MARK: Mouse
 
-    private func contains(_ size: CGSize) -> Bool {
-        geometry?.hitRect(size).contains(mouseLocation()) ?? false
+    private func contains(_ size: CGSize, shift: CGFloat = 0) -> Bool {
+        geometry?.hitRect(size, shift: shift).contains(mouseLocation()) ?? false
     }
 
     private var isOverShape: Bool {
         guard let geometry else { return false }
         if model.presentation == .closed && !geometry.isReal { return false }
-        return contains(geometry.size(model.presentation, ear: model.ear))
+        let ear = model.ear
+        return contains(geometry.size(model.presentation, ear: ear), shift: geometry.shift(model.presentation, ear: ear))
     }
 
     private var zone: HoverMachine.Zone {
         guard let geometry, geometry.isReal else { return .outside }
         if contains(geometry.notch) { return .notch }
-        return model.ear?.opensOnHover == true && isOverShape ? .ears : .outside
+        return model.ear?.isMessage == false && isOverShape ? .ears : .outside
     }
 
     func mouseMoved() { step(moved: true) }
@@ -171,7 +204,8 @@ final class NotchController {
             let hold = pressedButtons() != 0 || (model.tab == .command && !model.query.isEmpty) || model.isDraggingOut
             if hover.whileOpen(inside: inside, hold: hold, now: now) == .close { close() }
         case .closed:
-            let allowed = model.settings.openOnHover && pressedButtons() == 0
+            let allowed = model.settings.opensOnHover && pressedButtons() == 0
+            hover.notchDelay = model.settings.wait
             if hover.whileClosed(zone: zone, moved: moved, allowed: allowed, now: now) == .open { open() }
         case .drop:
             if pressedButtons() == 0 { model.presentation = .closed } else { followDrag() }
@@ -232,8 +266,9 @@ final class NotchController {
         if let tab {
             model.tab = tab
         } else if clock() - closedAt > 10 {
-            model.tab = .home       // back within 10 seconds: same view, otherwise Home
+            model.tab = model.settings.firstTool    // back within 10 seconds: same view, otherwise your first tool
         }
+        model.leaveHiddenTool()
         let wasOpen = model.presentation == .open
         model.presentation = .open
         if !wasOpen {
@@ -290,6 +325,10 @@ final class NotchController {
         let command = event.modifierFlags.contains(.command)
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
+        if model.asking != nil, !command {
+            if event.keyCode == 53 { model.asking = nil; return true }                          // Esc
+            if event.keyCode == 36 || event.keyCode == 76 { return true }                       // Return never says yes
+        }
         if event.keyCode == 53 { close(); return true }     // Esc
         if command {
             // This app has no Edit menu, so the usual text shortcuts are sent by hand.
@@ -298,7 +337,7 @@ final class NotchController {
                                              "z": Selector(("undo:"))]
             if let edit = edits[key] {
                 NSApp.sendAction(edit, to: nil, from: nil)
-            } else if let number = Int(key), let tab = HubTab(shortcut: number) {
+            } else if let number = Int(key), let tab = model.tool(number) {
                 model.show(tab)
             } else if key == "w" || key == "q" {
                 close()     // never quit Hubon by accident
@@ -310,7 +349,7 @@ final class NotchController {
             if event.keyCode == 126 { model.moveSelection(-1); return true }
             return false
         }
-        if event.modifierFlags.isDisjoint(with: [.option, .control]), let number = Int(key), let tab = HubTab(shortcut: number) {
+        if event.modifierFlags.isDisjoint(with: [.option, .control]), let number = Int(key), let tab = model.tool(number) {
             model.show(tab)
             return true
         }
@@ -333,7 +372,7 @@ final class NotchController {
 
     /// Grows into a drop target as a dragged file comes close, and shrinks when it moves away.
     func followDrag() {
-        guard let geometry, geometry.isReal, !model.isDraggingOut else { return }
+        guard let geometry, geometry.isReal, !model.isDraggingOut, model.settings.catchesFiles, model.settings.isOn(.shelf) else { return }
         let size = NotchGeometry.dropSize
         if model.presentation == .closed {
             if contains(CGSize(width: size.width, height: geometry.notch.height + 40)) { model.presentation = .drop }
@@ -356,7 +395,7 @@ final class NotchController {
     }
 
     func dropped(_ urls: [URL]) -> Bool {
-        guard !urls.isEmpty, !model.isDraggingOut else { return false }
+        guard !urls.isEmpty, !model.isDraggingOut, model.settings.isOn(.shelf) else { return false }
         model.shelf.add(urls)
         open(tab: .shelf)
         return true

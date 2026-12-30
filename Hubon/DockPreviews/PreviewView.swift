@@ -137,7 +137,7 @@ private struct PlayingBars: NSViewRepresentable {
             wantsLayer = true
             for (index, height) in [7.0, 11, 8].enumerated() {
                 let bar = CALayer()
-                bar.backgroundColor = NSColor(Theme.accent).cgColor
+                bar.backgroundColor = NSColor(Theme.sun).cgColor
                 bar.cornerRadius = 1.25
                 bar.anchorPoint = CGPoint(x: 0.5, y: 0)
                 bar.bounds = CGRect(x: 0, y: 0, width: 2.5, height: height)

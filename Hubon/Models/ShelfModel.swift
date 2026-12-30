@@ -1,10 +1,16 @@
 import AppKit
+import UniformTypeIdentifiers
 import Observation
 
 struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
     var url: URL
     var name: String { url.lastPathComponent }
+    /// Falls back to the picture for its kind when the file itself is gone.
+    var icon: NSImage {
+        FileManager.default.fileExists(atPath: url.path) ? NSWorkspace.shared.icon(forFile: url.path)
+            : NSWorkspace.shared.icon(for: UTType(filenameExtension: url.pathExtension) ?? (url.hasDirectoryPath ? .folder : .data))
+    }
 }
 
 /// Remembers where files are. It never moves, copies or deletes them.
@@ -13,12 +19,21 @@ final class ShelfModel {
     private(set) var items: [ShelfItem] = []
     private(set) var undoItems: [ShelfItem]?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var bookmarks: [Data] = []
 
-    init(defaults: UserDefaults) {
+    /// When this is off, the shelf lives in memory only and starts empty after a restart.
+    @ObservationIgnored var keepsFiles: Bool { didSet { if keepsFiles != oldValue { save() } } }
+
+    init(defaults: UserDefaults, keepsFiles: Bool = true) {
         self.defaults = defaults
+        self.keepsFiles = keepsFiles
         // A bookmark still finds a file after it was moved or renamed.
-        items = (defaults.array(forKey: "shelf") as? [Data] ?? []).compactMap(Self.resolve).map(ShelfItem.init)
+        bookmarks = keepsFiles ? defaults.array(forKey: "shelf") as? [Data] ?? [] : []
+        items = bookmarks.compactMap(Self.resolve).map { ShelfItem(url: $0) }
     }
+
+    /// Examples for the Hubon window. Nothing is saved.
+    func pose(_ urls: [URL]) { items = urls.map { ShelfItem(url: $0) } }
 
     private static func resolve(_ data: Data) -> URL? {
         var stale = false
@@ -58,14 +73,15 @@ final class ShelfModel {
     func refresh() {
         let kept = items.filter { FileManager.default.fileExists(atPath: $0.url.path) }
         if kept.count == items.count { return }
-        let saved = (defaults.array(forKey: "shelf") as? [Data] ?? []).compactMap(Self.resolve)
+        let saved = bookmarks.compactMap(Self.resolve)
         items = saved.map { url in kept.first { $0.url == url } ?? ShelfItem(url: url) }
         undoItems = nil
         save()
     }
 
     private func save() {
-        defaults.set(items.compactMap { try? $0.url.bookmarkData() }, forKey: "shelf")
+        bookmarks = items.compactMap { try? $0.url.bookmarkData() }
+        if keepsFiles { defaults.set(bookmarks, forKey: "shelf") } else { defaults.removeObject(forKey: "shelf") }
     }
 
     func airDrop() {

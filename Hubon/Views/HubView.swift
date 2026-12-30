@@ -9,7 +9,9 @@ struct HubView: View {
         let state = model.presentation
         let ear = model.ear
         let isClosed = state == .closed
-        let shape = NotchShape(size: model.geometry.size(state, ear: ear), radius: isClosed ? 10 : state == .open ? 34 : 30, shoulder: isClosed ? 6 : 12)
+        let geometry = model.geometry, corners = model.settings.corners
+        let shape = NotchShape(size: geometry.size(state, ear: ear), radius: isClosed ? 10 : state == .open ? corners : 30, shoulder: isClosed ? 6 : 12,
+                               shift: geometry.shift(state, ear: ear))
         let motion: Animation? = reduceMotion ? nil : isClosed ? Motion.close : Motion.open
         let arrive = Motion.arrive(reduceMotion: reduceMotion)
 
@@ -17,7 +19,7 @@ struct HubView: View {
             shape.fill(.black).shadow(color: .black.opacity(isClosed ? 0 : 0.35), radius: 18, y: 10)
             ZStack(alignment: .top) {
                 switch state {
-                case .closed: if let ear { ClosedView(model: model, ear: ear).transition(arrive) }
+                case .closed: ClosedView(model: model, ear: ear).transition(arrive)
                 case .open: OpenView(model: model).transition(arrive)
                 case .drop: DropView().transition(arrive)
                 case .done: DoneView(model: model).transition(arrive)
@@ -29,7 +31,10 @@ struct HubView: View {
         // Without a real notch there is nothing to blend into, so hide completely when closed.
         .opacity(isClosed && !model.geometry.isReal ? 0 : 1)
         .animation(motion, value: state)
-        .animation(motion, value: ear?.width)
+        .animation(motion, value: ear?.leftWidth)
+        .animation(motion, value: ear?.rightWidth)
+        .environment(\.hubWidth, geometry.openWidth - 40)
+        .environment(\.hubCorner, min(max(corners - 14, 12), 24))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .foregroundStyle(.white)
@@ -38,64 +43,62 @@ struct HubView: View {
     }
 }
 
+/// The whole closed notch is one button, so a click opens it too.
 struct ClosedView: View {
     let model: HubModel
-    let ear: Ear
+    let ear: Ear?
 
     var body: some View {
-        Button { model.requestOpen(.home) } label: {
+        let left = ear?.leftWidth ?? 0, right = ear?.rightWidth ?? 0, notch = model.geometry.notch
+        Button { model.requestShow(model.settings.firstTool) } label: {
             HStack(spacing: 0) {
-                leading.frame(width: ear.width - 11, alignment: .leading)
+                side(ear?.left).frame(width: max(0, left - 11), alignment: .leading).padding(.leading, left > 0 ? 8 : 0)
                 Spacer(minLength: 0)
-                trailing.frame(width: ear.width - 11, alignment: .trailing)
+                side(ear?.right).frame(width: max(0, right - 11), alignment: .trailing).padding(.trailing, right > 0 ? 8 : 0)
             }
             .font(.system(size: 12, weight: .semibold).monospacedDigit())
-            .foregroundStyle(Theme.accent)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .padding(.horizontal, 8)
-            .frame(width: model.geometry.notch.width + ear.width * 2, height: model.geometry.notch.height)
+            .frame(width: notch.width + left + right, height: notch.height)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .offset(x: (right - left) / 2)
         .accessibilityLabel(label)
         .hitTarget("Ears")
     }
 
-    @ViewBuilder private var leading: some View {
-        switch ear {
-        case .flash(let icon, _): Image(systemName: icon)
-        case .event: Image(systemName: "calendar")
-        case .activity(let playing, _):
-            if playing {
-                PlayerThumbnail(player: model.player)
-            } else {
-                ZStack {
-                    Circle().stroke(Theme.control, lineWidth: 3)
-                    Circle().trim(from: 0, to: model.timer.fraction)
-                        .stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                .frame(width: 15, height: 15)
+    @ViewBuilder private func side(_ side: Ear.Side?) -> some View {
+        switch side {
+        case .art: PlayerThumbnail(player: model.player).foregroundStyle(Theme.sun)
+        case .bars: Bars()
+        case .time(let text): Text(text).foregroundStyle(Theme.sun)
+        case .event(let text), .message(let text): Text(text).foregroundStyle(Theme.accent)
+        case .calendar: Image(systemName: "calendar").foregroundStyle(Theme.accent)
+        case .icon(let name): Image(systemName: name).foregroundStyle(Theme.accent)
+        case .ring:
+            ZStack {
+                Circle().stroke(Theme.control, lineWidth: 3)
+                Circle().trim(from: 0, to: model.timer.fraction)
+                    .stroke(Theme.sun, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
             }
-        }
-    }
-
-    @ViewBuilder private var trailing: some View {
-        switch ear {
-        case .flash(_, let text), .event(let text): Text(text)
-        case .activity(_, let timer?): Text(timer)
-        case .activity: Bars()
+            .frame(width: 15, height: 15)
+        case nil: EmptyView()
         }
     }
 
     private var label: String {
-        switch ear {
-        case .flash(_, let text): text
-        case .event(let text): "Next event: \(text). Open Hubon"
-        case .activity(let playing, let timer):
-            [playing ? "Playing: \(model.player.media?.title ?? "")" : nil, timer.map { "Timer: \($0) left" }, "Open Hubon"].compactMap { $0 }.joined(separator: ". ")
+        let parts = [ear?.left, ear?.right].compactMap { side -> String? in
+            switch side {
+            case .art: "Playing: \(model.player.media?.title ?? "")"
+            case .time(let text): "Timer: \(text) left"
+            case .event(let text): "Next event: \(text)"
+            case .message(let text): text
+            default: nil
+            }
         }
+        return (parts + ["Open Hubon"]).joined(separator: ". ")
     }
 }
 
@@ -108,7 +111,7 @@ struct Bars: NSViewRepresentable {
         view.wantsLayer = true
         for (index, height) in [8.0, 15, 11, 6].enumerated() {
             let bar = CALayer()
-            bar.backgroundColor = NSColor(Theme.accent).cgColor
+            bar.backgroundColor = NSColor(Theme.sun).cgColor
             bar.cornerRadius = 1.5
             bar.bounds = CGRect(x: 0, y: 0, width: 3, height: height)
             bar.position = CGPoint(x: 1.5 + Double(index) * 6, y: 8)
@@ -174,73 +177,116 @@ struct DoneView: View {
     }
 }
 
-/// The top row plus the chosen view. Its size is fixed, so nothing shifts while the shape grows.
+/// The top row plus the chosen view. Its size only changes when you choose another width, so nothing shifts
+/// while the shape grows.
 struct OpenView: View {
     let model: HubModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var tools: [HubTab] { model.settings.tools }
+
     var body: some View {
-        let slide = Motion.slide(model.tabDirection, reduceMotion: reduceMotion)
+        let slide = Motion.slide(model.tabDirection, reduceMotion: reduceMotion), size = model.geometry.openSize
+        // Neither half of the top row may reach behind the real notch.
+        let half = (size.width - model.geometry.notch.width) / 2 - 14
         VStack(spacing: 0) {
             HStack(spacing: 0) {
+                tabs.frame(width: half, alignment: .leading)
+                Spacer(minLength: 0)
                 HStack(spacing: 0) {
-                    ForEach(HubTab.main, id: \.self) { tab in
-                        TabButton(tab: tab, isOn: model.tab == tab, shortcut: HubTab.main.firstIndex(of: tab)! + 1) { model.show(tab) }
+                    ViewThatFits(in: .horizontal) {
+                        if model.hotKeyWorks { commandButton("Type a command", keys: model.settings.shortcut.label) }
+                        commandButton("Type a command", keys: nil)
                     }
+                    GearButton { model.requestClose(); model.requestWindow(.notch) }
                 }
-                .background(alignment: .leading) { tabPill }
-                .overlay(alignment: .leading) {
-                    // The same icons in black, visible only where the pill is, so they change color as it passes.
-                    HStack(spacing: 0) {
-                        ForEach(HubTab.main, id: \.self) { tab in
-                            Image(systemName: tab.icon).font(.system(size: 14, weight: .medium)).foregroundStyle(.black).frame(width: TabButton.width, height: 38)
-                        }
-                    }
-                    .mask(alignment: .leading) { tabPill }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-                Spacer()
-                Button { model.show(.command) } label: {
-                    HStack(spacing: 14) {
-                        Text("Type a command")
-                        if model.hotKeyWorks { Text("⌥N").opacity(0.8) }
-                    }
-                    .font(.system(size: 13))
-                    .foregroundStyle(model.tab == .command ? .black : Color(white: 0.84))
-                    .padding(.horizontal, 12)
-                    .frame(height: 28)
-                    .background(LitFill(color: model.tab == .command ? .white : Theme.raised, shape: .capsule))
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(HubButtonStyle())
-                .accessibilityAddTraits(model.tab == .command ? .isSelected : [])
-                .hitTarget("tab.command")
-                TabButton(tab: .settings, isOn: model.tab == .settings, shortcut: nil) { model.show(.settings) }
+                .frame(width: half, alignment: .trailing)
             }
             .frame(height: 38)
             .padding(.horizontal, -8)
 
             ZStack(alignment: .top) {
-                TabContent(model: model, tab: model.tab).id(model.tab).transition(slide)
+                if model.asking != nil {
+                    AskView(model: model).transition(slide)
+                } else {
+                    TabContent(model: model, tab: model.tab).id(model.tab).transition(slide)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .animation(Motion.content, value: model.tab)
+            .animation(Motion.content, value: model.asking)
             .padding(.top, 12)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
-        .frame(width: NotchGeometry.openSize.width, height: NotchGeometry.openSize.height)
+        .frame(width: size.width, height: size.height)
     }
-}
 
-extension OpenView {
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            ForEach(tools, id: \.self) { tab in
+                TabButton(tab: tab, isOn: model.tab == tab, shortcut: (tools.firstIndex(of: tab) ?? 0) + 1) { model.show(tab) }
+            }
+        }
+        .background(alignment: .leading) { tabPill }
+        .overlay(alignment: .leading) {
+            // The same icons in black, visible only where the pill is, so they change color as it passes.
+            HStack(spacing: 0) {
+                ForEach(tools, id: \.self) { tab in
+                    Image(systemName: tab.icon).font(.system(size: 14, weight: .medium)).foregroundStyle(.black).frame(width: TabButton.width, height: 38)
+                }
+            }
+            .mask(alignment: .leading) { tabPill }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     /// One white pill that glides to the tab you pick.
     private var tabPill: some View {
         Capsule().fill(.white).frame(width: 34, height: 28)
-            .offset(x: CGFloat(model.lastMainTab) * TabButton.width + 2)
-            .opacity(HubTab.main.contains(model.tab) ? 1 : 0)
+            .offset(x: CGFloat(tools.firstIndex(of: model.lastTool) ?? 0) * TabButton.width + 2)
+            .opacity(tools.contains(model.tab) ? 1 : 0)
             .animation(reduceMotion ? nil : Motion.glide, value: model.tab)
+    }
+
+    private func commandButton(_ title: String, keys: String?) -> some View {
+        let isOn = model.tab == .command
+        return Button { model.show(.command) } label: {
+            HStack(spacing: 12) {
+                Text(title)
+                if let keys { Text(keys).opacity(0.8) }
+            }
+            .font(.system(size: 13))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(isOn ? .black : Theme.title)
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(LitFill(color: isOn ? .white : Theme.raised, shape: .capsule))
+            .contentShape(.capsule)
+        }
+        .buttonStyle(HubButtonStyle())
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .hitTarget("tab.command")
+    }
+}
+
+/// Shown before something that can't be undone.
+struct AskView: View {
+    let model: HubModel
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("Empty the Trash?").font(.system(size: 20, weight: .semibold))
+            Text("Everything in it is deleted for good.").font(.system(size: 13)).foregroundStyle(Theme.quiet)
+            HStack(spacing: 10) {
+                Pill(title: "Cancel") { model.asking = nil }
+                Pill(title: "Empty Trash", look: .bright) { model.confirm() }
+            }
+            .padding(.top, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -255,9 +301,7 @@ struct TabContent: View {
         case .clips: ClipsView(model: model)
         case .actions: ActionsView(model: model)
         case .scenes: ScenesView(model: model)
-        case .dock: DockView(dock: model.dock)
         case .command: CommandView(model: model)
-        case .settings: SettingsView(model: model)
         }
     }
 }
@@ -267,7 +311,8 @@ struct TabContent: View {
 enum WarmUp {
     static func run(_ model: HubModel) async {
         for tab in HubTab.allCases {
-            let view = TabContent(model: model, tab: tab).frame(width: 640, height: 182).foregroundStyle(.white).environment(\.colorScheme, .dark)
+            let view = TabContent(model: model, tab: tab).frame(width: 640, height: 182).foregroundStyle(.white)
+                .environment(\.colorScheme, .dark).environment(\.isExample, true)
             let host = NSHostingView(rootView: view)
             host.frame = CGRect(x: 0, y: 0, width: 640, height: 182)
             host.layoutSubtreeIfNeeded()
@@ -277,28 +322,47 @@ enum WarmUp {
 }
 
 struct TabButton: View {
-    static let width: CGFloat = 38      // six of these fit beside the notch
+    static let width: CGFloat = 38      // five of these fit beside the notch, even at the smallest width
     let tab: HubTab
     let isOn: Bool
-    let shortcut: Int?
+    let shortcut: Int
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: tab.icon)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(isOn && tab == .settings ? .black : Theme.icon)
+                .foregroundStyle(Theme.icon)
                 .frame(width: 34, height: 28)
-                .animation(Motion.quick, value: isOn)
                 .background { HoverPatch(onWhite: isOn) }
-                .background { if tab == .settings { Capsule().fill(.white).opacity(isOn ? 1 : 0).animation(Motion.quick, value: isOn) } }
                 .frame(width: Self.width, height: 38)
                 .contentShape(.rect)
         }
         .buttonStyle(HubButtonStyle())
-        .help(shortcut.map { "\(tab.name) (\($0))" } ?? tab.name)
+        .help("\(tab.name) (\(shortcut))")
         .accessibilityLabel(tab.name)
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .hitTarget("tab.\(tab.rawValue)")
+    }
+}
+
+/// Opens the Hubon window.
+private struct GearButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "gearshape")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.icon)
+                .frame(width: 34, height: 28)
+                .background { HoverPatch() }
+                .frame(width: TabButton.width, height: 38)
+                .contentShape(.rect)
+        }
+        .buttonStyle(HubButtonStyle())
+        .help("Customize Hubon")
+        .accessibilityLabel("Customize Hubon")
+        .hitTarget("gear")
     }
 }

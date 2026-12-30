@@ -3,13 +3,15 @@ import SwiftUI
 struct ShelfView: View {
     let model: HubModel
     private var shelf: ShelfModel { model.shelf }
+    @Environment(\.hubWidth) private var width
+    @Environment(\.hubCorner) private var corner
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
                 HStack(spacing: 10) {
                     ForEach(shelf.items) { ShelfTile(item: $0, model: model).transition(.scale(scale: 0.9).combined(with: .opacity)) }
-                    if shelf.items.count < 5 {
+                    if CGFloat(shelf.items.count) * 130 + 110 <= width {
                         VStack(spacing: 4) {
                             if shelf.items.isEmpty {
                                 Image(systemName: "tray.and.arrow.down").font(.system(size: 24)).foregroundStyle(Theme.accent).padding(.bottom, 4)
@@ -19,9 +21,9 @@ struct ShelfView: View {
                                 Text("Drop files here").font(.system(size: 13)).foregroundStyle(Theme.quiet)
                             }
                         }
-                            .frame(width: 640 - CGFloat(shelf.items.count) * 130, height: showsFooter ? 128 : 182)
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color(white: 0.4), style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+                            .frame(width: width - CGFloat(shelf.items.count) * 130, height: showsFooter ? 128 : 182)
+                            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
+                                .strokeBorder(Color(hex: 0x5F7074), style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
                     }
                 }
                 .animation(Motion.content, value: shelf.items)
@@ -29,7 +31,7 @@ struct ShelfView: View {
             .limitsHover()
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
-            .clipShape(.rect(cornerRadius: 16, style: .continuous))
+            .clipShape(.rect(cornerRadius: corner, style: .continuous))
             Spacer(minLength: 0)
             if showsFooter {
             HStack(spacing: 8) {
@@ -60,10 +62,11 @@ struct ShelfView: View {
 struct ShelfTile: View {
     let item: ShelfItem
     let model: HubModel
+    @Environment(\.isExample) private var isExample
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 60, height: 60)
+            Image(nsImage: item.icon).resizable().frame(width: 60, height: 60)
             Text(item.name).font(.system(size: 12)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
             Spacer(minLength: 0)
         }
@@ -72,7 +75,7 @@ struct ShelfTile: View {
         .frame(width: 120, height: 128)
         .card()
         .lightsUp()
-        .overlay(ShelfDragArea(item: item, model: model).help(item.name))
+        .overlay { if !isExample { ShelfDragArea(item: item, model: model).help(item.name) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name)
         .accessibilityAddTraits(.isButton)
