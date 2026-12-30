@@ -1,0 +1,8 @@
+// Signs the app to run on your own Mac, so no developer account is needed.
+// macOS then asks for the permissions again after every new build. To keep them, create
+// Config/Local.xcconfig (Git ignores it) with your own team:
+//     CODE_SIGN_IDENTITY = Apple Development
+//     DEVELOPMENT_TEAM = YOURTEAMID
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+#include? "Local.xcconfig"
