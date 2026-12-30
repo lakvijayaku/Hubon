@@ -83,12 +83,30 @@ final class DockReader {
         return DockIcon(pid: app.processIdentifier, name: app.localizedName ?? name, frame: frame)
     }
 
+    /// Whether the menu of any Dock icon is open. Takes about 2 ms, so it is asked only when a box is about to show or is up.
+    func isMenuOpen() -> Bool {
+        guard let list = connect(), let items: [AXUIElement] = list.value(kAXChildrenAttribute) else { return false }
+        for item in items {
+            AXUIElementSetMessagingTimeout(item, 0.1)
+            var menu: CFTypeRef?
+            switch AXUIElementCopyAttributeValue(item, kAXShownMenuUIElementAttribute as CFString, &menu) {
+            case .success: if menu != nil { return true }
+            case .cannotComplete: return false      // the Dock is busy, so don't wait for every icon in turn
+            default: break
+            }
+        }
+        return false
+    }
+
     /// Where an app's icon is, for the self check. A hidden Dock keeps its icons just below the screen.
     func icon(of pid: pid_t) -> DockIcon? {
+        guard let item = item(of: pid), let frame = item.axFrame else { return nil }
+        return DockIcon(pid: pid, name: item.value(kAXTitleAttribute) ?? "", frame: Self.flip(frame))
+    }
+
+    func item(of pid: pid_t) -> AXUIElement? {
         guard let list = connect(), let app = NSRunningApplication(processIdentifier: pid) else { return nil }
-        let items: [AXUIElement] = list.value(kAXChildrenAttribute) ?? []
-        guard let item = items.first(where: { $0.value(kAXTitleAttribute) == app.localizedName }), let frame = item.axFrame else { return nil }
-        return DockIcon(pid: pid, name: app.localizedName ?? "", frame: Self.flip(frame))
+        return list.value(kAXChildrenAttribute, as: [AXUIElement].self)?.first { $0.value(kAXTitleAttribute) == app.localizedName }
     }
 
     /// For the self check: how many icons the Dock reports, and one frame.

@@ -29,6 +29,7 @@ final class PreviewController {
         init(icon: DockIcon) { self.icon = icon }
     }
 
+    static let menuCheck = 0.2      // how often an open box looks for a Dock menu
     static let captureWait = 0.25   // after this, icons stand in for pictures that are still coming
 
     let model = PreviewModel()
@@ -46,6 +47,7 @@ final class PreviewController {
     var dockSettings: () -> DockSettings = { .current() }
     var screens: () -> [CGRect] = { NSScreen.screens.map(\.frame) }
     var iconAt: (CGPoint, DockEdge) -> DockIcon?
+    var isMenuOpen: () -> Bool
     var loadWindows: (pid_t) async -> [WindowInfo] = { await PreviewController.windowsOfEveryCopy($0) }
     var capture: ([WindowInfo], CGSize, @escaping @MainActor (CGWindowID, CGImage) -> Void) async -> Void = {
         await WindowService.capture($0, fit: $1, each: $2)
@@ -84,6 +86,7 @@ final class PreviewController {
     private var dock = DockSettings()
     private var settingsReadAt = -Double.infinity
     private var lastMove = -Double.infinity
+    private var menuCheckedAt = -Double.infinity
     private var isMouseOnBox = false
     private var holdFrame: CGRect?      // after closing a window the box shrinks, and must not slip out from under the mouse
     private var changes: [CGWindowID: [TimeInterval]] = [:]
@@ -94,6 +97,7 @@ final class PreviewController {
         self.settings = settings
         let reader = DockReader()
         iconAt = { reader.icon(at: $0, edge: $1) }
+        isMenuOpen = { reader.isMenuOpen() }
         panel = PreviewPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -101,7 +105,7 @@ final class PreviewController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        panel.level = .popUpMenu        // above the Dock and its name label
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)      // above the Dock, but never over a menu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         panel.appearance = NSAppearance(named: .darkAqua)
@@ -182,7 +186,13 @@ final class PreviewController {
         let onBox = isOnBox(mouse)
         let held = pressedButtons() != 0
         let icon = near && !onBox && !held ? iconAt(mouse, geometry.settings.edge) : nil
-        let onBridge = icon == nil && isVisible && shownIcon.map { geometry.bridge(icon: $0.frame, box: boxFrame).contains(mouse) } ?? false
+        if let icon, icon.pid == shownIcon?.pid { shownIcon = icon }      // it moves while the Dock magnifies
+        let onBridge = icon == nil && isVisible && (geometry.landing(box: boxFrame).contains(mouse)
+            || shownIcon.map { geometry.bridge(icon: $0.frame, box: boxFrame).contains(mouse) } ?? false)
+        if isVisible, !onBox, now - menuCheckedAt >= Self.menuCheck {
+            menuCheckedAt = now
+            if isMenuOpen() { return dismiss() }
+        }
         if onBox || holdFrame?.contains(mouse) == false { holdFrame = nil }
 
         let action = hover.step(icon: icon?.pid, inside: onBox || onBridge || holdFrame != nil || (held && isVisible), now: now)
@@ -303,16 +313,21 @@ final class PreviewController {
     // MARK: Showing and hiding
 
     private func presentIfReady() {
-        guard let load, load.isReady, hover.shown == load.icon.pid, let geometry else { return }
+        guard let load, load.isReady, hover.shown == load.icon.pid, var geometry else { return }
         if isVisible, let shownIcon {
             if shownIcon.pid == load.icon.pid { return }
             // The mouse reached the old box before the new one was ready, so leave it alone.
             if isOnBox(mouseLocation()) { return hover.keep(shownIcon.pid) }
         }
 
+        // You right-clicked an icon, so the menu is what you want to see.
+        if isMenuOpen() { return dismiss() }
+
         // The Dock may still have been sliding or magnifying when the load began, so ask where the icon is now.
         let fresh = iconAt(mouseLocation(), geometry.settings.edge)
         let icon = fresh?.pid == load.icon.pid ? fresh! : load.icon
+        geometry.nameWidth = DockGeometry.width(ofName: icon.name)
+        self.geometry = geometry
         endLive()
         shownIcon = icon
         model.appName = icon.name

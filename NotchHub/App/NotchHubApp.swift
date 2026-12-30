@@ -26,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return SelfCheck.run(writingTo: CommandLine.arguments[index + 1])
         }
         #if DEBUG
+        if let index = CommandLine.arguments.firstIndex(of: "--drive-menu"), CommandLine.arguments.count > index + 2 {
+            return Drive.menu(bundleID: CommandLine.arguments[index + 1], file: CommandLine.arguments[index + 2])
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--drive"), CommandLine.arguments.count > index + 2 {
             return Drive.run(bundleID: CommandLine.arguments[index + 1], folder: CommandLine.arguments[index + 2])
         }

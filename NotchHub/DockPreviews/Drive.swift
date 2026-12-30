@@ -16,6 +16,47 @@ enum Drive {
         }
     }
 
+    /// Opens the icon's real Dock menu, as a right-click does, and looks at what the box does. Changes nothing in the app.
+    static func menu(bundleID: String, file: String) {
+        Task {
+            var log: [String] = []
+            func note(_ name: String, _ value: Any) { log.append("\(name): \(value)") }
+            let reader = DockReader()
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first, let icon = reader.icon(of: app.processIdentifier) {
+                let c = PreviewController(settings: DockPreviewSettings(store: nil), live: false)
+                let home = CGPoint(x: icon.frame.midX, y: 3)
+                var mouse = home
+                c.mouseLocation = { mouse }
+                c.pressedButtons = { 0 }
+                c.iconAt = { p, _ in p.y < 60 && abs(p.x - icon.frame.midX) < 40 ? icon : nil }
+                await checkMenu(c, reader, app.processIdentifier, note) {
+                    mouse = CGPoint(x: 800, y: 700); c.mouseMoved(); try? await Task.sleep(for: .seconds(0.4))
+                    mouse = home; c.mouseMoved(); try? await Task.sleep(for: .seconds(0.7))
+                }
+                c.shutDown()
+            } else { note("no dock icon", bundleID) }
+            try? log.joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
+            NSApp.terminate(nil)
+        }
+    }
+
+    private static func checkMenu(_ c: PreviewController, _ reader: DockReader, _ pid: pid_t, _ note: (String, Any) -> Void, _ open: () async -> Void) async {
+        guard let item = reader.item(of: pid) else { return note("no dock item", pid) }
+        await open()
+        note("box before the menu", c.isVisible); note("menu seen", reader.isMenuOpen())
+        note("box and pointer start this far up", c.panel.frame.minY); note("layer", c.panel.level.rawValue)
+        let press = Task.detached { AXUIElementPerformAction(item, kAXShowMenuAction as CFString) }
+        try? await Task.sleep(for: .seconds(0.6))
+        note("menu open, seen", reader.isMenuOpen()); note("menu open, box", c.isVisible)
+        await open()
+        note("hovering again with the menu open, box", c.isVisible)
+        if let menu: AXUIElement = item.value(kAXShownMenuUIElementAttribute) { AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
+        _ = await press.value
+        try? await Task.sleep(for: .seconds(0.4))
+        await open()
+        note("menu closed, seen", reader.isMenuOpen()); note("menu closed, box", c.isVisible)
+    }
+
     private static func go(_ bundleID: String, _ folder: String, _ note: (String, Any) -> Void) async {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return note("no app", bundleID) }
         let pid = app.processIdentifier, reader = DockReader()
@@ -69,6 +110,7 @@ enum Drive {
         await open()
         if let i = index("Minimized one") { c.act(.close(i)); await pause(1); note("after close, box", names()); note("real", await real()) }
         c.act(.newWindow); await pause(1.2); note("after new", await real())
+        await checkMenu(c, reader, pid, note, open)
         c.shutDown()
     }
 }

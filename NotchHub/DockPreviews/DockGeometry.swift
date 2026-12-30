@@ -23,12 +23,21 @@ struct DockSettings: Equatable {
 /// Where things go. All rects use the Mac's window coordinates: the origin is bottom left.
 struct DockGeometry {
     static let margin: CGFloat = 14     // from the screen edge to the icons
-    static let gap: CGFloat = 13     // leaves room for the pointer
+    static let label: CGFloat = 42      // from the icons to the far side of the name the Dock shows over them
     static let tail: CGFloat = 8
     static let screenInset: CGFloat = 8
 
     let settings: DockSettings
     let screen: CGRect
+    var nameWidth: CGFloat = 0      // of the app's name, which on a Dock at the side reaches towards the box
+
+    /// How wide the Dock writes a name. A little generous, because its exact font isn't documented.
+    static func width(ofName name: String) -> CGFloat {
+        (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium)]).width.rounded(.up)
+    }
+
+    /// From the icons to the box, so that both the Dock's name label and the box's pointer fit in between.
+    private var gap: CGFloat { (settings.edge == .bottom ? Self.label : Self.label + min(nameWidth, 300)) + Self.tail }
 
     private var depth: CGFloat { settings.iconSize + Self.margin }
 
@@ -43,10 +52,10 @@ struct DockGeometry {
         }
     }
 
-    /// Lined up with the icon, clear of the tallest icon, and always fully on screen.
+    /// Lined up with the icon, clear of the tallest icon and its name, and always fully on screen.
     /// The distance is fixed, so the box stays still while icons grow and shrink.
     func boxFrame(size: CGSize, icon: CGRect) -> CGRect {
-        let away = depth + Self.gap, inset = Self.screenInset
+        let away = depth + gap, inset = Self.screenInset
         var origin: CGPoint
         switch settings.edge {
         case .bottom: origin = CGPoint(x: icon.midX - size.width / 2, y: screen.minY + away)
@@ -70,6 +79,15 @@ struct DockGeometry {
         }
     }
 
+    /// The strip between the icons and the box, where the name is. No icon is here, so all of it leads to the box.
+    func landing(box: CGRect) -> CGRect {
+        switch settings.edge {
+        case .bottom: CGRect(x: box.minX, y: screen.minY + depth, width: box.width, height: box.minY - screen.minY - depth + 1)
+        case .left: CGRect(x: screen.minX + depth, y: box.minY, width: box.minX - screen.minX - depth + 1, height: box.height)
+        case .right: CGRect(x: box.maxX - 1, y: box.minY, width: screen.maxX - depth - box.maxX + 1, height: box.height)
+        }
+    }
+
     /// The window is a little larger than the box, on the side where the pointer sticks out.
     func panelFrame(box: CGRect) -> CGRect {
         switch settings.edge {
@@ -88,7 +106,7 @@ struct DockGeometry {
 
     /// The most room the box may use.
     var maxBoxSize: CGSize {
-        let away = depth + Self.gap + Self.screenInset, inset = Self.screenInset * 2
+        let away = depth + gap + Self.screenInset, inset = Self.screenInset * 2
         return settings.edge == .bottom
             ? CGSize(width: screen.width - inset, height: min(screen.height - away, screen.height * 0.7))
             : CGSize(width: min(screen.width - away, screen.width * 0.6), height: screen.height - inset)

@@ -87,6 +87,30 @@ final class DockGeometryTests: XCTestCase {
             }
         }
     }
+    /// Measured on a real Dock with 128 pt icons: the name bubble starts 5 pt above the icons' space and is about 30 pt tall.
+    func testBoxLeavesRoomForTheName() {
+        let size = CGSize(width: 260, height: 245)
+        for iconSize in [CGFloat(32), 64, 128] {
+            for name in ["TV", "Google Chrome", "A very long app name that goes on and on"] {
+                let width = DockGeometry.width(ofName: name) + 30, start = iconSize + DockGeometry.margin + 5
+                for edge in [DockEdge.bottom, .left, .right] {
+                    var g = DockGeometry(settings: .init(edge: edge, iconSize: iconSize), screen: screen)
+                    g.nameWidth = DockGeometry.width(ofName: name)
+                    let icon = edge == .bottom ? CGRect(x: 800, y: 8, width: iconSize, height: iconSize)
+                        : CGRect(x: edge == .left ? 8 : screen.maxX - 8 - iconSize, y: 500, width: iconSize, height: iconSize)
+                    let label = switch edge {
+                    case .bottom: CGRect(x: icon.midX - width / 2, y: start, width: width, height: 30)
+                    case .left: CGRect(x: start, y: icon.midY - 15, width: width, height: 30)
+                    case .right: CGRect(x: screen.maxX - start - width, y: icon.midY - 15, width: width, height: 30)
+                    }
+                    let box = g.boxFrame(size: size, icon: icon)
+                    XCTAssertFalse(g.panelFrame(box: box).intersects(label), "\(edge) \(iconSize) \(name)")
+                    XCTAssertTrue(screen.contains(box))
+                    XCTAssertTrue(g.landing(box: box).intersects(label), "crossing the name keeps the box open")
+                }
+            }
+        }
+    }
     func testReadsTheRealDockSettings() { XCTAssertGreaterThan(DockSettings.current().iconSize, 15) }
 }
 
@@ -115,7 +139,7 @@ final class DockControllerTests: XCTestCase {
     var c: PreviewController!
     var mouse = CGPoint(x: 800, y: 600)
     var now = 100.0
-    var buttons = 0
+    var buttons = 0, menuOpen = false
     var windows: [pid_t: [WindowInfo]] = [:]
     var loads: [pid_t] = []
     var loadDelay = 0.0, captureDelay = 0.0
@@ -138,6 +162,7 @@ final class DockControllerTests: XCTestCase {
         c.screens = { [CGRect(x: 0, y: 0, width: 1710, height: 1107)] }
         c.dockSettings = { DockSettings(edge: .bottom, iconSize: 128) }
         c.canCapture = { true }
+        c.isMenuOpen = { self.menuOpen }
         c.iconAt = { point, _ in
             for pid in pid_t(1)...3 where self.iconFrame(pid).contains(point) { return DockIcon(pid: pid, name: "App \(pid)", frame: self.iconFrame(pid)) }
             return nil
@@ -353,6 +378,51 @@ final class DockControllerTests: XCTestCase {
         buttons = 1
         move(on(1)); await wait(1)
         XCTAssertFalse(c.isVisible)
+    }
+    func testRightClickMenuIsNeverCovered() async {
+        XCTAssertLessThan(c.panel.level.rawValue, NSWindow.Level.popUpMenu.rawValue)
+        await open(1)
+        menuOpen = true; c.clickedElsewhere()
+        XCTAssertFalse(c.isVisible)
+        for pid in [pid_t(1), 2, 3, 1] {        // moving over other icons on the way to the menu
+            move(on(pid)); await wait(0.6)
+            XCTAssertFalse(c.isVisible, "icon \(pid)")
+        }
+        XCTAssertNotEqual(c.hover.shown, 1)
+        menuOpen = false
+        move(away); await wait(0.1); await open(1)
+        XCTAssertTrue(c.isVisible, "previews come back once the menu is gone")
+    }
+    func testAMenuOpenedWithoutAClickClosesTheBox() async {
+        await open(1)
+        menuOpen = true; await wait(0.3)
+        XCTAssertFalse(c.isVisible)
+        XCTAssertEqual(liveNow, [])
+    }
+    func testAMenuThatOpensWhileWindowsLoadStopsTheBox() async {
+        loadDelay = 0.1
+        move(on(1)); await wait(0.24); menuOpen = true
+        try? await Task.sleep(for: .milliseconds(250)); await wait(0.1)
+        XCTAssertFalse(c.isVisible)
+    }
+    func testCrossingTheNameAtASlantKeepsTheBoxOpen() async {
+        await open(1)
+        let target = card(1)
+        XCTAssertGreaterThan(target.x, iconFrame(1).maxX + 12, "outside the straight way up")
+        for y in stride(from: DockGeometry(settings: .init(edge: .bottom, iconSize: 128), screen: .zero).strip.height - 14, through: target.y, by: 6) {
+            move(CGPoint(x: target.x, y: y)); await wait(0.4)
+            XCTAssertTrue(c.isVisible, "y \(y)")
+        }
+        XCTAssertEqual(c.model.hovered, .card(1))
+    }
+    func testTheWayUpFollowsTheIconAsItMoves() async {
+        await open(2)
+        let moved = iconFrame(2).offsetBy(dx: -60, dy: 0), old = c.iconAt
+        c.iconAt = { p, e in moved.contains(p) ? DockIcon(pid: 2, name: "App 2", frame: moved) : old(p, e).flatMap { $0.pid == 2 ? nil : $0 } }
+        move(CGPoint(x: moved.minX + 2, y: 60)); await wait(0.1)
+        XCTAssertEqual(c.model.windows.map(\.id), [21])
+        move(CGPoint(x: moved.minX + 2, y: 139)); await wait(0.6)
+        XCTAssertTrue(c.isVisible)
     }
     func testSlowAppOpensLateButNeverAfterLeaving() async {
         loadDelay = 0.2
