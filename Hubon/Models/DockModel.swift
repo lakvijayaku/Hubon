@@ -30,6 +30,7 @@ final class DockModel {
 
     /// Told when a switch was turned on, and whether that was the last one.
     @ObservationIgnored var onPermission: (_ isReady: Bool) -> Void = { _ in }
+    @ObservationIgnored var accessibilityChanged: () -> Void = {}
     /// Told to open the Dock page of the Hubon window, for example from the box's own "Turn on" button.
     @ObservationIgnored var requestScreen: () -> Void = {}
 
@@ -71,7 +72,7 @@ final class DockModel {
     /// Reads both switches again, because you can also change them in System Settings.
     func refresh() {
         let dock = checkAccessibility(), windows = checkRecording()
-        if dock != canSeeDock { canSeeDock = dock }
+        if dock != canSeeDock { canSeeDock = dock; accessibilityChanged() }
         if windows != canSeeWindows { canSeeWindows = windows }
         update()
     }
@@ -83,12 +84,18 @@ final class DockModel {
         if shouldRun, controller == nil {
             let controller = makeController(settings)
             controller.turnOnRecording = { [weak self] in self?.requestScreen() }
+            controller.isAway = isAway
             self.controller = controller
         } else if !shouldRun, controller != nil {
             controller?.shutDown()
             controller = nil
         }
         if isRunning != shouldRun { isRunning = shouldRun }
+    }
+
+    /// In Mission Control and while you swipe between desktops, no box may open.
+    @ObservationIgnored var isAway = false {
+        didSet { controller?.isAway = isAway }
     }
 
     /// The notch and a preview box never compete for the same moment.

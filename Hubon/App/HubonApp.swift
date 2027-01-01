@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var controller: NotchController?
     private(set) var window: HubWindowController?
     private var model: HubModel?
+    private let spaces = SpaceWatcher()
     private var menuBarItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -25,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return SelfCheck.run(writingTo: CommandLine.arguments[index + 1])
         }
         #if DEBUG
+        if let index = CommandLine.arguments.firstIndex(of: "--drive-spaces"), CommandLine.arguments.count > index + 1 {
+            return Drive.spaces(file: CommandLine.arguments[index + 1], swipes: CommandLine.arguments.count > index + 2 ? Int(CommandLine.arguments[index + 2]) ?? 8 : 8)
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--drive-menu"), CommandLine.arguments.count > index + 2 {
             return Drive.menu(bundleID: CommandLine.arguments[index + 1], file: CommandLine.arguments[index + 2])
         }
@@ -54,6 +58,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.requestWindow = { [weak window] in window?.open($0) }
         model.settings.menuBarChanged = { [weak self] in self?.updateMenuBar() }
         updateMenuBar()
+        spaces.changed = { [weak model] away in
+            controller.setAway(away)
+            model?.dock.isAway = away
+        }
+        model.dock.accessibilityChanged = { [weak self] in self?.spaces.listenForGestures() }
+        spaces.start()
         model.startServices()
         if !Self.openedAtLogin { window.open() }
         Task {
@@ -76,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        spaces.stop()
         model?.stopServices()
         controller?.shutDown()
     }

@@ -54,7 +54,7 @@ Everything is optional. Hubon asks for a permission only when you turn on the pa
 
 | Permission | What it's for |
 | --- | --- |
-| Accessibility | Dock previews, jumping to windows, and arranging Scenes |
+| Accessibility | Dock previews, jumping to windows, arranging Scenes, and hiding the notch the moment you swipe to another desktop |
 | Screen Recording | The pictures in Dock previews |
 | Calendar | Your next event |
 | Automation | Dark mode, saving to Notes, and emptying the Trash |
@@ -65,7 +65,9 @@ Hubon has no accounts, no analytics and no code that goes online. Window picture
 
 ## Good to know
 
-macOS has no public way to read what's playing, find a window on another desktop or lock the screen. Hubon uses private parts of macOS for those, so it can't be in the Mac App Store, and a macOS update could break them.
+Hubon steps aside in Mission Control and while you swipe between desktops, and comes back when you're done.
+
+macOS has no public way to read what's playing, find a window on another desktop, notice Mission Control or lock the screen. Hubon uses private parts of macOS for those, so it can't be in the Mac App Store, and a macOS update could break them.
 
 ## Make it your own
 

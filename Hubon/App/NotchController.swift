@@ -30,6 +30,7 @@ final class NotchController {
     let panel: NotchPanel
     var geometry: NotchGeometry? { hasScreen ? model.geometry : nil }
     private var hasScreen = false
+    private(set) var isAway = false
     private(set) var hover = HoverMachine()
 
     /// Tests replace these three, so they never touch the real mouse.
@@ -138,6 +139,29 @@ final class NotchController {
         listenForShortcut()
     }
 
+    // MARK: Standing aside
+
+    /// In Mission Control and while you swipe between desktops, the notch is gone and nothing can open it.
+    func setAway(_ away: Bool) {
+        guard away != isAway else { return }
+        isAway = away
+        log.notice("\(away ? "stepped aside" : "came back", privacy: .public)")
+        if away {
+            // A file on its way out of the shelf has to survive the swipe, so then the panel is only hidden.
+            if !model.isDraggingOut { close() }
+            if model.presentation == .drop { model.presentation = .closed }
+        }
+        // The mouse may have ended up on the notch by chance, so it must leave before hover works again.
+        if model.presentation != .open { hover.didClose(mouseInside: isOverShape) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = away ? 0 : 0.18
+            panel.animator().alphaValue = away ? 0 : 1
+        }
+        updateClickThrough()
+        updateTicker()
+        updateHighlight()
+    }
+
     // MARK: Shortcut
 
     func listenForShortcut() {
@@ -197,6 +221,7 @@ final class NotchController {
     func mouseMoved() { step(moved: true) }
 
     func step(moved: Bool = false) {
+        guard !isAway else { return updateTicker() }
         let now = clock()
         let inside = isOverShape
         switch model.presentation {
@@ -219,7 +244,7 @@ final class NotchController {
 
     /// Tells the control under the mouse to light up.
     private func updateHighlight() {
-        guard model.presentation != .closed, isOverShape else {
+        guard model.presentation != .closed, !isAway, isOverShape else {
             if HoverTracker.shared.point != nil { HoverTracker.shared.move(to: nil) }
             return
         }
@@ -230,7 +255,7 @@ final class NotchController {
 
     /// Clicks pass through to whatever is below, except exactly on the black shape.
     private func updateClickThrough() {
-        let shouldIgnore = !isOverShape
+        let shouldIgnore = isAway || !isOverShape
         guard panel.ignoresMouseEvents != shouldIgnore else { return }
         panel.ignoresMouseEvents = shouldIgnore
         // Clears a text cursor left over from the app underneath, once, on the way in.
@@ -239,8 +264,8 @@ final class NotchController {
 
     /// Runs only while it is needed, so the app uses no power when idle.
     private func updateTicker() {
-        let needed = model.presentation == .open || model.presentation == .drop || hover.isPending
-            || !panel.ignoresMouseEvents
+        let needed = !isAway && (model.presentation == .open || model.presentation == .drop || hover.isPending
+            || !panel.ignoresMouseEvents)
         if needed, ticker == nil {
             let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.step() }
@@ -262,7 +287,7 @@ final class NotchController {
     // MARK: Open and close
 
     func open(tab: HubTab? = nil, keyboard: Bool = false) {
-        guard geometry != nil else { return }
+        guard geometry != nil, !isAway else { return }
         if let tab {
             model.tab = tab
         } else if clock() - closedAt > 10 {
@@ -372,7 +397,7 @@ final class NotchController {
 
     /// Grows into a drop target as a dragged file comes close, and shrinks when it moves away.
     func followDrag() {
-        guard let geometry, geometry.isReal, !model.isDraggingOut, model.settings.catchesFiles, model.settings.isOn(.shelf) else { return }
+        guard !isAway, let geometry, geometry.isReal, !model.isDraggingOut, model.settings.catchesFiles, model.settings.isOn(.shelf) else { return }
         let size = NotchGeometry.dropSize
         if model.presentation == .closed {
             if contains(CGSize(width: size.width, height: geometry.notch.height + 40)) { model.presentation = .drop }

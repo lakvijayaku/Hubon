@@ -20,7 +20,7 @@ nonisolated struct WindowInfo: Identifiable, Equatable, @unchecked Sendable {
     }
 }
 
-/// macOS has no public way to do these five things. Each is looked up by name, so if a macOS update
+/// macOS has no public way to do these six things. Each is looked up by name, so if a macOS update
 /// removes one, that feature falls back instead of the app crashing.
 nonisolated enum Private {
     typealias WindowID = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
@@ -28,6 +28,8 @@ nonisolated enum Private {
     typealias Spaces = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
     typealias Displays = @convention(c) (Int32) -> Unmanaged<CFArray>?
     typealias ProcessFor = @convention(c) (pid_t, UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
+    typealias Notify = @convention(c) (Int32, @convention(c) (UInt32, UnsafeMutableRawPointer?, Int, UnsafeMutableRawPointer?, Int32) -> Void,
+                                       UInt32, UnsafeMutableRawPointer?) -> Int32
     typealias SetFront = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
 
     private static func find<T>(_ name: String, in path: String, as type: T.Type) -> T? {
@@ -42,6 +44,7 @@ nonisolated enum Private {
     static let spaces = find("SLSCopySpacesForWindows", in: skyLight, as: Spaces.self)
     static let displays = find("SLSCopyManagedDisplaySpaces", in: skyLight, as: Displays.self)
     static let processFor = find("GetProcessForPID", in: services, as: ProcessFor.self)
+    static let notify = find("SLSRegisterConnectionNotifyProc", in: skyLight, as: Notify.self)
     static let setFront = find("_SLPSSetFrontProcessWithOptions", in: skyLight, as: SetFront.self)
 
     /// The desktops a window is on. None at all means it is a leftover the app keeps hidden.

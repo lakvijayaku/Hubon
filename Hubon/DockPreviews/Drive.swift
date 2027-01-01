@@ -16,6 +16,58 @@ enum Drive {
         }
     }
 
+    /// Waits for you to swipe between desktops, then opens and closes Mission Control. Notes whether the notch was ever visible meanwhile.
+    static func spaces(file: String, swipes: Int = 8, swipeTime: Double = 240) {
+        Task {
+            var log: [String] = []
+            let model = HubModel(), controller = NotchController(model: model), watcher = SpaceWatcher()
+            let start = ProcessInfo.processInfo.systemUptime
+            func note(_ text: String) { log.append(String(format: "%.3f ", ProcessInfo.processInfo.systemUptime - start) + text) }
+            func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+            var times = 0
+            watcher.changed = { controller.setAway($0); times += $0 ? 1 : 0; note("away \($0)") }
+            watcher.start()
+            var seen = SpaceState.still
+            let sampler = Timer(timeInterval: 1 / 120, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    let state = SpaceState.now()
+                    if state != seen { seen = state; note("screen \(state), notch alpha \(controller.panel.alphaValue)") }
+                    if state != .still, controller.panel.alphaValue > 0.01 { note("VISIBLE during \(state)") }
+                }
+            }
+            RunLoop.main.add(sampler, forMode: .common)
+            note("gestures heard: \(AXIsProcessTrusted())")
+            // macOS ignores swipes made by an app, so these have to come from a hand on the trackpad.
+            let end = ProcessInfo.processInfo.systemUptime + swipeTime
+            while times < swipes || watcher.isAway, ProcessInfo.processInfo.systemUptime < end { await pause(0.2) }
+            await pause(1)
+            // Control with the right arrow, then the left one, so it ends where it began.
+            for arrow: CGKeyCode in [124, 123] {
+                note("Control and arrow \(arrow)")
+                for (key, isDown) in [(59, true), (arrow, true), (arrow, false), (59, false)] as [(CGKeyCode, Bool)] {
+                    let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: isDown)
+                    event?.flags = key == 59 && !isDown ? [] : key == 59 ? .maskControl : [.maskControl, .maskSecondaryFn, .maskNumericPad]
+                    event?.post(tap: .cghidEventTap)
+                    await pause(0.03)
+                }
+                await pause(1.5)
+            }
+            for _ in 0..<2 {
+                note("Mission Control key")
+                NSWorkspace.shared.openApplication(at: URL(filePath: "/System/Applications/Mission Control.app"), configuration: .init(), completionHandler: nil)
+                await pause(1.2)
+                controller.open()
+                note("settled: away \(watcher.isAway), alpha \(controller.panel.alphaValue), asked to open and got \(model.presentation)")
+            }
+            controller.close()
+            sampler.invalidate()
+            watcher.stop()
+            controller.shutDown()
+            try? log.joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
+            NSApp.terminate(nil)
+        }
+    }
+
     /// Opens the icon's real Dock menu, as a right-click does, and looks at what the box does. Changes nothing in the app.
     static func menu(bundleID: String, file: String) {
         Task {

@@ -75,6 +75,11 @@ final class PreviewController {
     }
     var canCapture: () -> Bool = { CGPreflightScreenCaptureAccess() }
 
+    /// True in Mission Control and while you swipe between desktops.
+    var isAway = false {
+        didSet { if isAway, !oldValue { dismiss() } }
+    }
+
     private let log = Logger(subsystem: "com.macbests.notchhub", category: "dock")
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -171,7 +176,7 @@ final class PreviewController {
     private func isOnBox(_ mouse: CGPoint) -> Bool { isVisible && boxFrame.contains(mouse) }
 
     func step() {
-        guard settings.isOn else { return updateTicker(near: false) }
+        guard settings.isOn, !isAway else { return updateTicker(near: false) }
         let mouse = mouseLocation(), now = clock()
         if hover.isIdle, !isVisible {
             guard let screen = screens().first(where: { $0.insetBy(dx: -1, dy: -1).contains(mouse) }) else { return updateTicker(near: false) }
@@ -313,7 +318,7 @@ final class PreviewController {
     // MARK: Showing and hiding
 
     private func presentIfReady() {
-        guard let load, load.isReady, hover.shown == load.icon.pid, var geometry else { return }
+        guard !isAway, let load, load.isReady, hover.shown == load.icon.pid, var geometry else { return }
         if isVisible, let shownIcon {
             if shownIcon.pid == load.icon.pid { return }
             // The mouse reached the old box before the new one was ready, so leave it alone.
